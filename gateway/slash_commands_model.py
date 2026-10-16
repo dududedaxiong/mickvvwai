@@ -622,6 +622,431 @@ class GatewayModelCommandsMixin:
         """Direct users to the credential-safe provider setup surface."""
         return t("gateway.addmodel.instructions")
 
+
+    # ------------------------------------------------------- /addprovider
+    # Add a model provider from chat: password-gated, DM-only, admin-only.
+    # Secrets travel as dedicated sub-commands (/pkey, /ppass, /padd) so they
+    # never enter the agent transcript; each secret message is best-effort
+    # deleted right after it is read and never echoed back. All persistence
+    # goes through hermes_cli.provider_access, shared with the agent tool.
+
+    _PROVIDER_ACCESS_CUSTOM_CHOICE = "__custom__"
+
+    def _pa_pending_store(self) -> dict:
+        store = getattr(self, "_provider_access_pending", None)
+        if not isinstance(store, dict):
+            store = {}
+            self._provider_access_pending = store
+        return store
+
+    def _pa_pending_key(self, source) -> tuple:
+        return (str(getattr(source, "platform", "")),
+                str(getattr(source, "chat_id", "")),
+                str(getattr(source, "user_id", "")))
+
+    def _pa_get_pending(self, source) -> Optional[dict]:
+        import time
+
+        store = self._pa_pending_store()
+        entry = store.get(self._pa_pending_key(source))
+        if not isinstance(entry, dict):
+            return None
+        if entry.get("expires", 0) < time.time():
+            store.pop(self._pa_pending_key(source), None)
+            return None
+        return entry
+
+    def _pa_set_pending(self, source, state: dict) -> None:
+        import time
+
+        from hermes_cli.provider_access import PENDING_TTL_SECONDS
+
+        state = dict(state)
+        state["expires"] = time.time() + PENDING_TTL_SECONDS
+        self._pa_pending_store()[self._pa_pending_key(source)] = state
+
+    def _pa_clear_pending(self, source) -> None:
+        self._pa_pending_store().pop(self._pa_pending_key(source), None)
+
+    def _pa_guard(self, event: MessageEvent) -> Optional[str]:
+        """DM-only + admin + master-switch gate. Returns an error text or None."""
+        source = event.source
+        if str(getattr(source, "chat_type", "")).strip().lower() not in {"dm", "direct", "private"}:
+            return t("gateway.addprovider.dm_only")
+        from gateway.slash_access import policy_for_runner_source
+
+        policy = policy_for_runner_source(self, source)
+        if not policy.enabled or not policy.is_admin(getattr(source, "user_id", None)):
+            return t("gateway.addprovider.admin_only")
+        from hermes_cli import provider_access as pa
+
+        allowed, _reason = pa.check_gate()
+        if not allowed:
+            return t("gateway.addprovider.disabled")
+        return None
+
+    async def _pa_try_delete_message(self, event: MessageEvent) -> None:
+        """Best-effort delete of the user's secret message.
+
+        Telegram bots can delete user messages in groups (as admin) but NOT in
+        private chats, so the user is always also told to delete it themselves.
+        """
+        try:
+            adapter = self._delivery_adapter_for(event.source)
+            delete = getattr(adapter, "delete_message", None)
+            message_id = getattr(event, "message_id", None)
+            if delete is not None and message_id:
+                await delete(chat_id=event.source.chat_id, message_id=str(message_id))
+        except Exception:
+            logger.debug("addprovider: message delete failed", exc_info=True)
+
+    def _pa_provider_choices(self) -> list:
+        from hermes_cli import provider_access as pa
+
+        choices = [{"value": row["id"], "label": row["name"], "is_current": False}
+                   for row in pa.list_providers_with_sources() if row["kind"] == "builtin"]
+        choices.append({"value": self._PROVIDER_ACCESS_CUSTOM_CHOICE,
+                        "label": t("gateway.addprovider.choice_custom"), "is_current": False})
+        return choices
+
+    async def _handle_addprovider_command(self, event: MessageEvent) -> Optional[str]:
+        """Handle /addprovider — add / list / delete model providers from chat."""
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        args = (event.get_command_args() or "").strip().split()
+        if args and args[0].lower() == "list":
+            return await self._pa_list_providers(event)
+        if args and args[0].lower() in {"del", "delete", "remove"}:
+            return await self._pa_start_delete(event, " ".join(args[1:]).strip())
+        if args:
+            return await self._pa_begin_for_provider(event, " ".join(args))
+
+        async def _on_choice(_chat_id: str, value: str) -> str:
+            return await self._pa_begin_for_provider(event, value)
+
+        session_key = self._session_key_for_source(event.source)
+        sent = await self._try_send_choice_picker(
+            event, session_key,
+            title=t("gateway.addprovider.picker_title"),
+            choices=self._pa_provider_choices(),
+            on_choice_selected=_on_choice,
+        )
+        if sent:
+            return None
+        # Text fallback for platforms without a choice picker.
+        lines = [t("gateway.addprovider.pick_text_header")]
+        for choice in self._pa_provider_choices():
+            lines.append(f"  `/addprovider {choice['value']}` — {choice['label']}")
+        return "\n".join(lines)
+
+    async def _pa_begin_for_provider(self, event: MessageEvent, value: str) -> str:
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        value = (value or "").strip()
+        if value == self._PROVIDER_ACCESS_CUSTOM_CHOICE or value.lower() == "custom":
+            self._pa_set_pending(event.source, {"step": "await_custom"})
+            return t("gateway.addprovider.custom_instructions")
+        from providers import get_provider_profile
+
+        profile = get_provider_profile(value)
+        if profile is None:
+            return t("gateway.addprovider.unknown_provider", name=value)
+        self._pa_set_pending(event.source, {"step": "await_password", "provider": profile.name,
+                                            "next": "await_key"})
+        label = profile.display_name or profile.name
+        return t("gateway.addprovider.password_prompt", provider=label)
+
+    async def _handle_ppass_command(self, event: MessageEvent) -> str:
+        """Handle /ppass — verify the access password for a pending operation."""
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        pending = self._pa_get_pending(event.source)
+        if not pending or pending.get("step") != "await_password":
+            return t("gateway.addprovider.no_pending")
+        password = (event.get_command_args() or "").strip()
+        await self._pa_try_delete_message(event)
+        if not password:
+            return t("gateway.addprovider.password_empty")
+        from hermes_cli import provider_access as pa
+
+        ok, reason = pa.verify_password(password)
+        if not ok:
+            if reason.startswith("locked:"):
+                return t("gateway.addprovider.password_locked", seconds=reason.split(":", 1)[1])
+            return t("gateway.addprovider.password_wrong")
+        self._pa_clear_pending(event.source)
+        nxt = pending.get("next")
+        if nxt == "await_key":
+            self._pa_set_pending(event.source, {"step": "await_key", "provider": pending.get("provider")})
+            return t("gateway.addprovider.key_prompt")
+        if nxt == "await_custom_key":
+            return await self._pa_save_custom(event, pending)
+        if nxt == "await_delete":
+            target = pending.get("target")
+            self._pa_set_pending(event.source, {"step": "await_delete_confirm", "target": target})
+            return t("gateway.addprovider.delete_confirm", target=target)
+        return t("gateway.addprovider.no_pending")
+
+    async def _handle_pkey_command(self, event: MessageEvent) -> str:
+        """Handle /pkey — receive the API key for a pending built-in provider."""
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        pending = self._pa_get_pending(event.source)
+        if not pending or pending.get("step") != "await_key":
+            return t("gateway.addprovider.no_pending")
+        api_key = (event.get_command_args() or "").strip()
+        await self._pa_try_delete_message(event)
+        if not api_key:
+            return t("gateway.addprovider.key_empty")
+        provider = pending.get("provider")
+        self._pa_clear_pending(event.source)
+        from hermes_cli import provider_access as pa
+
+        result = await asyncio.to_thread(pa.add_builtin_key, provider, api_key, pa.SOURCE_BOT)
+        if not result.get("ok"):
+            return t("gateway.addprovider.save_failed_detail", error=result.get("error") or "")
+        label = result.get("display_name") or provider
+        if not result.get("verified"):
+            return t("gateway.addprovider.saved_unverified", provider=label)
+        return t("gateway.addprovider.saved", provider=label)
+
+    async def _handle_padd_command(self, event: MessageEvent) -> str:
+        """Handle /padd — one-shot custom provider: /padd <name> | <base_url> | <key> | <model1,model2>."""
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        raw = (event.get_command_args() or "").strip()
+        if not raw:
+            return t("gateway.addprovider.custom_format")
+        await self._pa_try_delete_message(event)
+        parts = [p.strip() for p in raw.split("|")]
+        if len(parts) < 3 or not parts[0] or not parts[1] or not parts[2]:
+            return t("gateway.addprovider.custom_format")
+        name, base_url, api_key = parts[0], parts[1], parts[2]
+        # Models: comma-separated, optional
+        models_raw = parts[3] if len(parts) > 3 else ""
+        models = [m.strip() for m in models_raw.split(",") if m.strip()] if models_raw else []
+        self._pa_clear_pending(event.source)
+        self._pa_set_pending(event.source, {"step": "await_password", "next": "await_custom_key",
+                                            "name": name, "base_url": base_url, "models": models,
+                                            "api_key": api_key})
+        return t("gateway.addprovider.password_prompt", provider=name)
+
+    async def _pa_save_custom(self, event: MessageEvent, pending: dict) -> str:
+        """Validate + persist a custom endpoint, then badge it."""
+        from hermes_cli import provider_access as pa
+        from hermes_cli.web_models import CustomEndpointUpdate
+        from hermes_cli.web_routers.config_env import validate_custom_endpoint
+
+        models = pending.get("models") or []
+        # For validation, use first model or empty
+        model_for_validation = models[0] if models else ""
+        body = CustomEndpointUpdate(name=pending.get("name") or "", base_url=pending.get("base_url") or "",
+                                    model=model_for_validation, api_key=pending.get("api_key") or "")
+        try:
+            result = await validate_custom_endpoint(body)
+        except Exception as exc:
+            logger.warning("addprovider: custom validation error: %s", exc)
+            result = {"ok": False, "reachable": False, "message": str(exc)}
+        if not result.get("ok") and result.get("reachable"):
+            return t("gateway.addprovider.endpoint_rejected", message=result.get("message") or "")
+        try:
+            saved = await asyncio.to_thread(
+                pa.add_custom_endpoint, pending.get("name"), pending.get("base_url"),
+                pending.get("api_key"), model_for_validation, pa.SOURCE_BOT)
+        except Exception as exc:
+            logger.warning("addprovider: failed to save custom endpoint: %s", exc)
+            return t("gateway.addprovider.save_failed")
+        if not saved.get("ok"):
+            return t("gateway.addprovider.save_failed_detail", error=saved.get("error") or "")
+        if not result.get("ok"):
+            return t("gateway.addprovider.saved_unverified", provider=pending.get("name"))
+
+        # If models were specified, save them directly and done
+        if models:
+            models_str = ",".join(models)
+            try:
+                # Update the endpoint with the selected models
+                await asyncio.to_thread(
+                    pa.add_custom_endpoint, pending.get("name"), pending.get("base_url"),
+                    pending.get("api_key"), models_str, pa.SOURCE_BOT)
+            except Exception as exc:
+                logger.warning("addprovider: failed to set models: %s", exc)
+            model_list = "\n".join(f"- {m}" for m in models)
+            return t("gateway.addprovider.saved", provider=pending.get("name")) + \
+                f"\n\n已添加模型 ({len(models)}):\n{model_list}"
+
+        # No models specified: fetch from /v1/models, sort by rate, ask user to select
+        fetched = await self._pa_fetch_models_sorted(
+            pending.get("base_url") or "", pending.get("api_key") or "")
+        if not fetched:
+            return t("gateway.addprovider.saved", provider=pending.get("name")) + \
+                "\n\n⚠️ 未能获取模型列表，请手动添加模型。"
+        # Set pending for model selection
+        self._pa_set_pending(event.source, {
+            "step": "await_model_select",
+            "name": pending.get("name"),
+            "base_url": pending.get("base_url"),
+            "api_key": pending.get("api_key"),
+            "models": fetched,  # list of {id, rate}
+        })
+        lines = [f"✅ 供应商 [{pending.get('name')}] 已保存。", "", "可用模型（按倍率排序）:"]
+        for i, m in enumerate(fetched[:30], 1):
+            rate_str = f" (倍率 {m['rate']})" if m.get("rate") is not None else ""
+            lines.append(f"{i}. {m['id']}{rate_str}")
+        lines.append("")
+        lines.append("请选择要添加的模型：")
+        lines.append("- 指定序号：/pmodels 1,3,5")
+        lines.append("- 全部添加：/pmodels all")
+        lines.append("- 跳过：/pmodels skip")
+        return "\n".join(lines)
+
+    async def _pa_fetch_models_sorted(self, base_url: str, api_key: str) -> list:
+        """Fetch models from /v1/models and sort by rate (pricing multiplier)."""
+        import urllib.request
+        import json as _json
+        try:
+            b = (base_url or "").rstrip("/")
+            if not b or not api_key:
+                return []
+            q = urllib.request.Request(
+                b + "/v1/models",
+                headers={"Authorization": "Bearer " + api_key})
+            with urllib.request.urlopen(q, timeout=15) as r:
+                data = _json.load(r).get("data", [])
+            models = []
+            for m in data:
+                mid = m.get("id")
+                if not mid:
+                    continue
+                # Try to extract rate/pricing info
+                rate = None
+                # Common fields: pricing, price, rate, multiplier
+                pricing = m.get("pricing") or {}
+                if isinstance(pricing, dict):
+                    # Try prompt price as rate indicator
+                    prompt_price = pricing.get("prompt") or pricing.get("input")
+                    if prompt_price:
+                        try:
+                            rate = float(str(prompt_price).replace("$", ""))
+                        except (ValueError, TypeError):
+                            pass
+                if rate is None:
+                    rate = m.get("rate") or m.get("price") or m.get("multiplier")
+                    if rate is not None:
+                        try:
+                            rate = float(rate)
+                        except (ValueError, TypeError):
+                            rate = None
+                models.append({"id": mid, "rate": rate})
+            # Sort by rate (None last), then by id
+            models.sort(key=lambda x: (x["rate"] is None, x["rate"] or 0, x["id"]))
+            return models
+        except Exception as exc:
+            logger.warning("addprovider: fetch models error: %s", exc)
+            return []
+
+    async def _handle_pmodels_command(self, event: MessageEvent) -> str:
+        """Handle /pmodels — select models after fetching: /pmodels 1,3,5 | all | skip."""
+        from hermes_cli import provider_access as pa
+
+        denied = self._pa_guard(event)
+        if denied:
+            return denied
+        pending = self._pa_get_pending(event.source)
+        if not pending or pending.get("step") != "await_model_select":
+            return t("gateway.addprovider.no_pending")
+        text = (event.get_command_args() or "").strip()
+        await self._pa_try_delete_message(event)
+        name = pending.get("name") or ""
+        models = pending.get("models") or []
+        self._pa_clear_pending(event.source)
+
+        if text.lower() in ("skip", "跳过"):
+            return f"✅ 供应商 [{name}] 已保存，未添加模型。"
+
+        selected = []
+        if text.lower() in ("all", "全部"):
+            selected = [m["id"] for m in models]
+        else:
+            # Parse comma-separated indices (1-based)
+            try:
+                indices = []
+                for part in text.split(","):
+                    part = part.strip()
+                    if part.isdigit():
+                        idx = int(part) - 1
+                        if 0 <= idx < len(models):
+                            indices.append(idx)
+                selected = [models[i]["id"] for i in indices]
+            except Exception:
+                pass
+
+        if not selected:
+            return "❌ 未选择有效模型，请重新 /padd 或手动添加。"
+        models_str = ",".join(selected)
+        try:
+            await asyncio.to_thread(
+                pa.add_custom_endpoint, name,
+                pending.get("base_url") or "", pending.get("api_key") or "",
+                models_str, pa.SOURCE_BOT)
+        except Exception as exc:
+            logger.warning("addprovider: failed to set models: %s", exc)
+            return t("gateway.addprovider.save_failed")
+        model_list = "\n".join(f"- {m}" for m in selected)
+        return f"✅ 供应商 [{name}] 已添加 {len(selected)} 个模型:\n{model_list}"
+
+    async def _pa_list_providers(self, event: MessageEvent) -> str:
+        """List providers with their source badges."""
+        from hermes_cli import provider_access as pa
+
+        badges = {pa.SOURCE_BOT: t("gateway.addprovider.badge_bot"),
+                  pa.SOURCE_CHAT: t("gateway.addprovider.badge_chat"),
+                  pa.SOURCE_DESKTOP: t("gateway.addprovider.badge_desktop")}
+        lines = [t("gateway.addprovider.list_header")]
+        for row in pa.list_providers_with_sources():
+            badge = f" {badges[row['source']]}" if row.get("source") in badges else ""
+            status = "✅" if row.get("enabled", True) else "❌"
+        lines.append(f"• {row['name']}{badge} {status}")
+        lines.append("")
+        lines.append(t("gateway.addprovider.list_hint"))
+        return "\n".join(lines)
+
+    async def _pa_start_delete(self, event: MessageEvent, target: str) -> str:
+        """Begin the delete flow — requires allow_delete + password."""
+        from hermes_cli import provider_access as pa
+
+        if not target:
+            return t("gateway.addprovider.delete_usage")
+        if not pa.is_delete_allowed():
+            return t("gateway.addprovider.delete_disabled")
+        self._pa_set_pending(event.source, {"step": "await_password", "next": "await_delete",
+                                            "target": target})
+        return t("gateway.addprovider.delete_password_prompt", target=target)
+
+    async def _pa_do_delete(self, event: MessageEvent, target: str) -> str:
+        """Delete a custom endpoint or a built-in provider key (allow_delete already checked)."""
+        from hermes_cli import provider_access as pa
+
+        try:
+            result = await asyncio.to_thread(pa.delete_provider_entry, target)
+        except Exception as exc:
+            logger.warning("addprovider: delete failed for %s: %s", target, exc)
+            return t("gateway.addprovider.save_failed")
+        if not result.get("ok"):
+            error = result.get("error") or ""
+            if error == "unknown_provider":
+                return t("gateway.addprovider.unknown_provider", name=target)
+            if error == "not_configured":
+                return t("gateway.addprovider.not_configured", target=target)
+            return t("gateway.addprovider.save_failed_detail", error=error)
+        return t("gateway.addprovider.deleted", target=target)
+
+
     async def _handle_personality_command(self, event: MessageEvent) -> str:
         """Handle /personality — list or set a personality (hermes_cli.personality owns the state)."""
         from gateway.run import _load_gateway_config
@@ -872,3 +1297,259 @@ class GatewayModelCommandsMixin:
         if picker_sent:
             return None  # Picker sent — adapter handles the response
         return t("gateway.fast.status", mode=status)
+    async def _handle_addadmin_command(self, event: MessageEvent) -> str:
+        import hermes_yaml as yaml
+        a=(event.get_command_args() or "").strip()
+        if not a:
+            return "添加 Telegram 管理员：/addadmin <用户ID>"
+        p="/root/.hermes/config.yaml"
+        c=yaml.safe_load(open(p)) or {}
+        t=c.get("platforms",{}).get("telegram",{})
+        lst=[str(x) for x in (t.get("allow_admin_from") or [])]
+        if a in lst:
+            return "该用户已是管理员：" + a
+        lst.append(a)
+        c["platforms"]["telegram"]["allow_admin_from"]=lst
+        yaml.safe_dump(c,open(p,"w"),allow_unicode=True)
+        return "已添加管理员：" + a
+
+    async def _handle_removeadmin_command(self, event: MessageEvent) -> str:
+        import hermes_yaml as yaml
+        a=(event.get_command_args() or "").strip()
+        if not a:
+            return "删除 Telegram 管理员：/removeadmin <用户ID>"
+        p="/root/.hermes/config.yaml"
+        c=yaml.safe_load(open(p)) or {}
+        t=c.get("platforms",{}).get("telegram",{})
+        lst=[str(x) for x in (t.get("allow_admin_from") or [])]
+        if a not in lst:
+            return "该用户不是管理员：" + a
+        if len(lst)<=1:
+            return "不能删除最后一个管理员"
+        lst.remove(a)
+        c["platforms"]["telegram"]["allow_admin_from"]=lst
+        yaml.safe_dump(c,open(p,"w"),allow_unicode=True)
+        return "已删除管理员：" + a
+
+    async def _handle_listadmin_command(self, event: MessageEvent) -> str:
+        import hermes_yaml as yaml
+        p="/root/.hermes/config.yaml"
+        c=yaml.safe_load(open(p)) or {}
+        lst=c.get("platforms",{}).get("telegram",{}).get("allow_admin_from") or []
+        if not lst:
+            return "暂无管理员"
+        r="管理员列表："
+        for x in lst:
+            r+=chr(10)+"- "+str(x)
+        return r
+
+    async def _handle_ptest_command(self, event: MessageEvent) -> str:
+        args = (event.get_command_args() or "").strip()
+        if not args or "|" not in args:
+            return t("gateway.ptest.usage")
+        parts = [p.strip() for p in args.split("|", 1)]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            return t("gateway.ptest.usage")
+        base_url, api_key = parts[0], parts[1]
+        try:
+            from hermes_cli.web_routers.config_env import (
+                validate_custom_endpoint, CustomEndpointUpdate,
+            )
+            body = CustomEndpointUpdate(
+                name="ptest", base_url=base_url, api_key=api_key, model="",
+            )
+            result = await validate_custom_endpoint(body)
+        except Exception as exc:
+            return t("gateway.ptest.failed", error=str(exc))
+        _emsg = result.get("message", "")
+        if not result.get("reachable"):
+            return t("gateway.ptest.unreachable", message=_emsg)
+        if not result.get("ok"):
+            return t("gateway.ptest.invalid", message=_emsg)
+        models = result.get("models") or []
+        msg = t("gateway.ptest.passed")
+        if models:
+            msg += t("gateway.ptest.models_header", count=len(models))
+            msg += "\n".join(f"• {m}" for m in sorted(models)[:20])
+            if len(models) > 20:
+                msg += t("gateway.ptest.more", count=len(models)-20)
+        return msg
+
+    async def _handle_penable_command(self, event: MessageEvent) -> str:
+        """Enable a provider."""
+        args = (event.get_command_args() or "").strip()
+        if not args:
+            return t("gateway.penable.usage")
+        return await self._set_provider_enabled(args, True)
+
+    async def _handle_pdisable_command(self, event: MessageEvent) -> str:
+        """Disable a provider."""
+        args = (event.get_command_args() or "").strip()
+        if not args:
+            return t("gateway.pdisable.usage")
+        return await self._set_provider_enabled(args, False)
+
+    async def _set_provider_enabled(self, name: str, enabled: bool) -> str:
+        """Set provider enabled flag in config.yaml."""
+        import hermes_yaml as yaml
+        cfg_path = "/root/.hermes/config.yaml"
+        try:
+            cfg = yaml.safe_load(open(cfg_path)) or {}
+        except Exception:
+            return t("gateway.penable.read_failed")
+        providers = cfg.get("providers") or {}
+        # find by name or id
+        target_key = None
+        for k, v in providers.items():
+            if k == name or (isinstance(v, dict) and v.get("name") == name):
+                target_key = k
+                break
+        if target_key is None:
+            return t("gateway.penable.not_found", name=name)
+        providers[target_key]["enabled"] = enabled
+        try:
+            yaml.safe_dump(cfg, open(cfg_path, "w"), allow_unicode=True)
+        except Exception:
+            return t("gateway.penable.write_failed")
+        key = "gateway.penable.enabled" if enabled else "gateway.penable.disabled"
+        return t(key, name=name)
+
+    async def _handle_pdelconfirm_command(self, event: MessageEvent) -> str:
+        """Confirm provider deletion."""
+        pending = self._pa_get_pending(event.source)
+        if not pending or pending.get("step") != "await_delete_confirm":
+            return t("gateway.addprovider.no_pending")
+        target = pending.get("target")
+        self._pa_clear_pending(event.source)
+        return await self._pa_do_delete(event, target)
+
+    async def _handle_phealth_command(self, event: MessageEvent) -> str:
+        """Check health of all providers."""
+        import hermes_yaml as yaml
+        import urllib.request
+        import json
+        cfg_path = "/root/.hermes/config.yaml"
+        try:
+            cfg = yaml.safe_load(open(cfg_path)) or {}
+        except Exception:
+            return t("gateway.phealth.read_failed")
+        providers = cfg.get("providers") or {}
+        if not providers:
+            return t("gateway.phealth.no_providers")
+        lines = [t("gateway.phealth.header")]
+        for pid, entry in providers.items():
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name") or pid
+            if not entry.get("enabled", True):
+                lines.append(f"⏸️ {name}：{t('gateway.phealth.disabled')}")
+                continue
+            base_url = (entry.get("base_url") or "").rstrip("/")
+            api_key = entry.get("api_key") or ""
+            if not base_url:
+                lines.append(f"❌ {name}：{t('gateway.phealth.no_url')}")
+                continue
+            try:
+                req = urllib.request.Request(
+                    f"{base_url}/v1/models",
+                    headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    if resp.status == 200:
+                        data = json.loads(resp.read().decode())
+                        count = len(data.get("data", []))
+                        lines.append(f"✅ {name}：{t('gateway.phealth.ok', count=count)}")
+                    else:
+                        lines.append(f"❌ {name}：HTTP {resp.status}")
+            except Exception as e:
+                lines.append(f"❌ {name}：{str(e)[:50]}")
+        return "\n".join(lines)
+
+    async def _handle_pfailover_command(self, event: MessageEvent) -> str:
+        """Toggle auto-failover."""
+        import hermes_yaml as yaml
+        cfg_path = "/root/.hermes/config.yaml"
+        try:
+            cfg = yaml.safe_load(open(cfg_path)) or {}
+        except Exception:
+            return t("gateway.pfailover.read_failed")
+        args = event.text.split()[1:] if hasattr(event, "text") else []
+        gw = cfg.get("gateway") or {}
+        if not args:
+            cur = gw.get("auto_failover", False)
+            return t("gateway.pfailover.status", status=t("gateway.pfailover.on") if cur else t("gateway.pfailover.off"))
+        val = args[0].lower()
+        if val in ("on", "\u5f00", "\u5f00\u542f", "true", "1"):
+            new_val = True
+        elif val in ("off", "\u5173", "\u5173\u95ed", "false", "0"):
+            new_val = False
+        else:
+            return t("gateway.pfailover.usage")
+        gw["auto_failover"] = new_val
+        cfg["gateway"] = gw
+        try:
+            yaml.safe_dump(cfg, open(cfg_path, "w"))
+        except Exception:
+            return t("gateway.pfailover.save_failed")
+        return t("gateway.pfailover.done", status=t("gateway.pfailover.on") if new_val else t("gateway.pfailover.off"))
+
+    async def _handle_pedit_command(self, event: MessageEvent) -> str:
+        """Edit provider field (key/url/model/name)."""
+        import hermes_yaml as yaml
+        cfg_path = "/root/.hermes/config.yaml"
+        try:
+            cfg = yaml.safe_load(open(cfg_path)) or {}
+        except Exception:
+            return t("gateway.pedit.read_failed")
+        parts = event.text.split(None, 3) if hasattr(event, "text") else []
+        if len(parts) < 4:
+            return t("gateway.pedit.usage")
+        _, pname, field, value = parts
+        providers = cfg.get("providers") or {}
+        target_pid = None
+        for pid, entry in providers.items():
+            if not isinstance(entry, dict):
+                continue
+            if pid == pname or (entry.get("name") or "") == pname:
+                target_pid = pid
+                break
+        if not target_pid:
+            return t("gateway.pedit.not_found", name=pname)
+        entry = providers[target_pid]
+        field = field.lower()
+        if field in ("key", "apikey", "api_key", "\u5bc6\u94a5"):
+            key_env = entry.get("key_env")
+            if key_env:
+                env_path = "/root/.hermes/.env"
+                try:
+                    lines = open(env_path).read().split("\n")
+                except Exception:
+                    lines = []
+                found = False
+                for i, l in enumerate(lines):
+                    if l.startswith(key_env + "="):
+                        lines[i] = key_env + "=" + value
+                        found = True
+                        break
+                if not found:
+                    lines.append(key_env + "=" + value)
+                open(env_path, "w").write("\n".join(lines))
+            else:
+                entry["api_key"] = value
+            saved = t("gateway.pedit.saved_key")
+        elif field in ("url", "base_url", "baseurl", "\u5730\u5740"):
+            entry["base_url"] = value.rstrip("/")
+            saved = t("gateway.pedit.saved_url")
+        elif field in ("model", "\u6a21\u578b"):
+            entry["model"] = value
+            saved = t("gateway.pedit.saved_model")
+        elif field in ("name", "\u540d\u79f0"):
+            entry["name"] = value
+            saved = t("gateway.pedit.saved_name")
+        else:
+            return t("gateway.pedit.usage")
+        try:
+            yaml.safe_dump(cfg, open(cfg_path, "w"))
+        except Exception:
+            return t("gateway.pedit.save_failed")
+        return t("gateway.pedit.done", name=entry.get("name") or target_pid, field=saved)

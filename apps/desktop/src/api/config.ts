@@ -312,6 +312,14 @@ export function deleteCustomEndpoint(id: string, profile?: null | string): Promi
   })
 }
 
+export function setProviderAccessPassword(oldPassword: string, password: string): Promise<{ ok: boolean }> {
+  return hermesApi<{ ok: boolean }>({
+    path: '/api/providers/access-password',
+    method: 'POST',
+    body: { old_password: oldPassword, password }
+  })
+}
+
 export function listOAuthProviders(profile?: ProfileScope): Promise<OAuthProvidersResponse> {
   return window.hermesDesktop.api<OAuthProvidersResponse>({
     ...capabilityScoped(profile),
