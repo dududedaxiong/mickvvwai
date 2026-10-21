@@ -17,7 +17,6 @@ jobs:
     name: Build bundled Linux AppImage (x64)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    cache-mode: write
     env:
       npm_config_replace_registry_host: always # map lockfile mirror hosts; integrity checks remain enabled
     steps:
