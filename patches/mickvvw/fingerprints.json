@@ -1,0 +1,14 @@
+{
+ "schema": "mickvvw-fingerprints/1",
+ "recorded_at": "2026-10-21 23:02:01",
+ "repo_commit": "b11a054f382aba98b7eca7595c7be012ae21279b",
+ "repo_commit_short": "b11a054f",
+ "worktree_dirty": true,
+ "patch_fingerprint": "a45f71e3aeca",
+ "patch_files": 42,
+ "extras_fingerprint": "7cae8233416f",
+ "extras_files": 57,
+ "base_commit": "5715459083c4",
+ "consistent": true,
+ "drift": []
+}

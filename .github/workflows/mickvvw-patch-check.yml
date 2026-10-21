@@ -1,0 +1,56 @@
+name: Mickvvw Patch Manifest
+
+# 本仓库带 42 个 Mickvvw 定制补丁（中文命令层、网关守护与自愈、供应商/灵魂/备份插件、
+# 上下文压缩稳定性修补…）。patches/mickvvw/manifest.json 记录这些文件的 sha256 与
+# 「补丁指纹」，本机用它核对三份副本（源码仓库 ↔ 补丁镜像 ↔ 运行版）是否一致。
+#
+# 补丁文件改了却忘了刷新清单，本机同步就会判定漂移、自愈守护会拒绝恢复 —— 与其等到
+# 用户机器上发现，不如在合并前挡下来。本机刷新：
+#   python3 patches/mickvvw/tools/patch-version.py --gen-manifest
+
+on:
+  pull_request:
+    paths:
+      - "patches/mickvvw/**"
+      - "agent/**"
+      - "gateway/**"
+      - "hermes_cli/**"
+      - "locales/**"
+      - "plugins/**"
+      - "run_agent.py"
+      - ".github/workflows/mickvvw-patch-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "patches/mickvvw/**"
+      - "agent/**"
+      - "gateway/**"
+      - "hermes_cli/**"
+      - "locales/**"
+      - "plugins/**"
+      - "run_agent.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    name: 补丁清单与指纹一致
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+
+      - name: 校验补丁文件与 manifest.json 一致
+        run: |
+          python3 patches/mickvvw/tools/patch-version.py \
+            --check-manifest --repo "$GITHUB_WORKSPACE" \
+            --out patches/mickvvw/manifest.json
+
+      - name: 把补丁指纹写进构建摘要
+        if: always()
+        run: |
+          FP=$(python3 patches/mickvvw/tools/patch-version.py --fp --repo "$GITHUB_WORKSPACE" || echo "—")
+          echo "补丁指纹：\`$FP\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "文件数：$(python3 patches/mickvvw/tools/patch-version.py --json --repo "$GITHUB_WORKSPACE" | python3 -c 'import json,sys;print(json.load(sys.stdin)["files"])' || echo '?')" >> "$GITHUB_STEP_SUMMARY"
