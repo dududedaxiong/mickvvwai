@@ -87,7 +87,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ${{ env.IMAGE_NAME }}:${{ inputs.tag }}
+            ${{ env.IMAGE_NAME }}:${{ inputs.tag || 'altare' }}
             ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
           build-args: |
             HERMES_BOT_DESKTOP=${{ inputs.variant == 'desktop' && '1' || '0' }}
