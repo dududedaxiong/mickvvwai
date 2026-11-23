@@ -15,7 +15,8 @@
 # Routing:
 #   no args                       → exec `hermes` (the default)
 #   first arg is an executable    → exec it directly (sleep, bash, sh, …)
-#   first arg is anything else    → exec `hermes <args>` (subcommand passthrough)
+#   first arg is anything else    → run `hermes <args>` in a restart loop
+#                                   (exit 75 = gateway restart request)
 #
 # Drop to hermes via s6-setuidgid, but skip it when already non-root.
 set -e
@@ -29,6 +30,60 @@ fi
 unset HERMES_MAIN_WRAPPER_ENV_READY
 
 drop() { [ "$(id -u)" = 0 ] && set -- s6-setuidgid hermes "$@"; exec "$@"; }
+
+# Restart loop for `hermes <args>` (used for the gateway).
+# The gateway exits 75 (EX_TEMPFAIL) to request a restart (e.g. /pgateway,
+# :666). In a container with a supervisor (PM2/systemd/s6) the supervisor
+# brings it back; in a supervisor-less container (Altare runs the
+# entrypoint as a non-PID-1 child, no PM2) nothing would, so this wrapper
+# restarts it itself. Any other exit code stops the container. A tight
+# restart loop (5 restarts each lasting under 10s) gives up and exits 75
+# so a broken gateway does not spin forever. SIGTERM/SIGINT are forwarded
+# to the child so `docker stop` still shuts the gateway down cleanly.
+run_hermes_loop() {
+    _quick=0
+    _child=""
+    _forward_term() {
+        if [ -n "$_child" ]; then
+            kill -TERM "$_child" 2>/dev/null
+        fi
+    }
+    _forward_int() {
+        if [ -n "$_child" ]; then
+            kill -INT "$_child" 2>/dev/null
+        fi
+    }
+    trap _forward_term TERM
+    trap _forward_int INT
+    while true; do
+        _start=$(date +%s)
+        if [ "$(id -u)" = 0 ]; then
+            s6-setuidgid hermes hermes "$@" &
+        else
+            hermes "$@" &
+        fi
+        _child=$!
+        wait "$_child"
+        _rc=$?
+        _child=""
+        if [ "$_rc" -ne 75 ]; then
+            trap - TERM INT
+            exit "$_rc"
+        fi
+        _elapsed=$(($(date +%s) - _start))
+        if [ "$_elapsed" -lt 10 ]; then
+            _quick=$((_quick + 1))
+        else
+            _quick=0
+        fi
+        if [ "$_quick" -ge 5 ]; then
+            echo "[hermes] ERROR: gateway requested restart 5 times within 10s each; stopping to avoid a restart loop." >&2
+            trap - TERM INT
+            exit 75
+        fi
+        echo "[hermes] Gateway requested restart (exit 75); restarting..." >&2
+    done
+}
 
 # --- Reject the unsupported `docker run --user <uid>:<gid>` start ---
 # Mirror the guard in stage2-hook.sh (cont-init). This is the surface the
@@ -93,5 +148,6 @@ case "$1" in
         ;;
 esac
 
-# Hermes subcommand pass-through.
-drop hermes "$@"
+# Hermes subcommand pass-through, with a restart loop: the gateway exits 75
+# to request a restart, and this wrapper restarts it (see run_hermes_loop).
+run_hermes_loop "$@"
