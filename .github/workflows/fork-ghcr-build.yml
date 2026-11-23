@@ -25,6 +25,12 @@ on:
         default: "slim"
         type: choice
         options: [slim, desktop]
+  # Push trigger: workflow_dispatch alone cannot be fired until this file is
+  # also on the default branch (GitHub resolves dispatch by the default
+  # branch). A push trigger fires from this branch directly, so pushing an
+  # update here starts a build without touching main.
+  push:
+    branches: [feat/dsh-purge-bundled]
 
 permissions:
   contents: read
