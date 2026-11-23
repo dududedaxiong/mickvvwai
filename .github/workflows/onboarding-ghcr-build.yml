@@ -52,7 +52,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: onboarding
-          file: Dockerfile
+          file: onboarding/Dockerfile
           platforms: linux/amd64
           push: true
           tags: |
