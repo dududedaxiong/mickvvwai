@@ -41,6 +41,10 @@ drop() { [ "$(id -u)" = 0 ] && set -- s6-setuidgid hermes "$@"; exec "$@"; }
 # so a broken gateway does not spin forever. SIGTERM/SIGINT are forwarded
 # to the child so `docker stop` still shuts the gateway down cleanly.
 run_hermes_loop() {
+    # The wrapper runs with `set -e`; a bare `wait` returning 75 would make
+    # the shell exit before the loop can restart the gateway. Turn errexit
+    # off here — this function handles every exit code explicitly.
+    set +e
     _quick=0
     _child=""
     _forward_term() {
