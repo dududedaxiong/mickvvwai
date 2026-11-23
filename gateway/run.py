@@ -2170,7 +2170,6 @@ from gateway.session_state import SessionState, legacy_dict_property, legacy_lea
 from gateway.authz_mixin import GatewayAuthorizationMixin
 from gateway.kanban_watchers import GatewayKanbanWatchersMixin
 from gateway.slash_commands import GatewaySlashCommandsMixin
-from gateway.slash_commands_model import GatewayModelCommandsMixin
 from gateway.run_voice import GatewayVoiceMixin
 from gateway.run_adapters import GatewayAdapterLifecycleMixin
 from gateway.run_topics import GatewayTopicThreadsMixin
@@ -3353,7 +3352,7 @@ def _instantiate_builtin_adapter(platform: Platform, config: Any) -> Optional[Ba
 
 
 class GatewayRunner(
-    GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, GatewaySlashCommandsMixin, GatewayModelCommandsMixin,
+    GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, GatewaySlashCommandsMixin,
     GatewayVoiceMixin, GatewayAdapterLifecycleMixin, GatewayTopicThreadsMixin, GatewayTurnMixin,
     GatewayShutdownMixin, GatewayBusySessionMixin, GatewayConfigLoadersMixin, GatewayStartupMixin,
     GatewaySessionWatchersMixin, GatewayNotificationsMixin, GatewayInboundMixin, GatewayGoalsMixin,
@@ -6031,7 +6030,76 @@ def main():
     except SystemExit as e:
         # e.code may be None (→ 0), an int, or a str (→ 1, like CPython).
         exit_code = 0 if e.code is None else e.code if isinstance(e.code, int) else 1
+    # A service restart (exit 75) is a request to come back, not to stop. If
+    # this process re-execs itself in place, the restart needs no supervisor
+    # and no container entrypoint loop — it works on Altare, PM2, Docker and
+    # bare metal alike. Fall through to the normal exit-75 path when the
+    # self-restart is refused (tight loop) or the exec fails.
+    _try_self_restart_on_service_exit(exit_code)
     _exit_after_graceful_shutdown(exit_code)
+
+
+def _try_self_restart_on_service_exit(exit_code: int) -> bool:
+    """Re-exec the gateway in place when a service restart (exit 75) was requested.
+
+    The gateway exits 75 to ask its supervisor (systemd/PM2/s6) to restart it.
+    On a host with no supervisor — a plain container on Altare, for example —
+    nothing relaunches it and the service just stops. Re-execing here makes the
+    restart self-contained: the process image is replaced by a fresh gateway
+    (same PID, same argv, same environment), so the container keeps running
+    and no supervisor is needed. Teardown is already complete by the time
+    main() reaches this point, so there is nothing left to clean up; the PID
+    file and runtime lock are released explicitly below so the fresh process
+    re-acquires them cleanly.
+
+    A tight restart loop (more than 5 restarts within 60s) is refused — the
+    process then falls through to the normal exit-75 path so the supervisor
+    (or the container entrypoint loop) can take over. The guard rides on
+    environment variables, which survive exec and reset on a fresh start.
+
+    Returns True if the exec succeeded (never returns), False otherwise.
+    """
+    from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
+    if exit_code != GATEWAY_SERVICE_RESTART_EXIT_CODE:
+        return False
+    _window_s = 60.0
+    _max_restarts = 5
+    _now = time.monotonic()
+    try:
+        _start = float(os.environ.get("HERMES_SELF_RESTART_WINDOW_START", "0") or 0)
+        _count = int(os.environ.get("HERMES_SELF_RESTART_COUNT", "0") or 0)
+    except ValueError:
+        _start, _count = 0.0, 0
+    if _now - _start > _window_s:
+        _start, _count = _now, 0
+    _count += 1
+    if _count > _max_restarts:
+        logger.warning(
+            "Self-restart refused: %d restarts within %.0fs; exiting %d so the "
+            "supervisor can take over.", _count, _window_s,
+            GATEWAY_SERVICE_RESTART_EXIT_CODE)
+        return False
+    os.environ["HERMES_SELF_RESTART_WINDOW_START"] = str(_start)
+    os.environ["HERMES_SELF_RESTART_COUNT"] = str(_count)
+    # Release the PID file + runtime lock so the fresh process re-acquires
+    # them cleanly (idempotent; the full-shutdown path already released them).
+    with suppress(Exception):
+        from gateway.status import release_gateway_runtime_lock, remove_pid_file
+        remove_pid_file()
+        release_gateway_runtime_lock()
+    for stream in (sys.stdout, sys.stderr):
+        with suppress(Exception):
+            stream.flush()
+    logger.info(
+        "Restart requested: re-execing gateway in place (restart %d of %d in %.0fs).",
+        _count, _max_restarts, _window_s)
+    try:
+        os.execvp(sys.argv[0], sys.argv)
+    except Exception as exc:
+        logger.warning("Self-restart exec failed (%s); falling back to exit %d.",
+                       exc, GATEWAY_SERVICE_RESTART_EXIT_CODE)
+        return False
+    return False  # unreachable; exec never returns on success
 
 
 def _exit_after_graceful_shutdown(exit_code: int) -> None:
