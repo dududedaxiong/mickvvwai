@@ -25,7 +25,11 @@ def fixture_repo(tmp_path):
     git(repo, 'config', 'user.name', 'Fixture')
     git(repo, 'config', 'user.email', 'fixture@example.invalid')
     (repo / 'pyproject.toml').write_text('[project]\nname="fixture"\nversion="1.2.3"\n', encoding='utf-8')
-    git(repo, 'add', 'pyproject.toml')
+    desktop = repo / 'apps' / 'desktop'
+    desktop.mkdir(parents=True)
+    (desktop / 'package.json').write_text(
+        '{"name": "fixture-desktop", "version": "1.2.4"}\n', encoding='utf-8')
+    git(repo, 'add', 'pyproject.toml', 'apps/desktop/package.json')
     git(repo, 'commit', '-qm', 'fixture')
     git(repo, 'push', '-q', 'origin', 'main')
     git(repo, 'remote', 'set-url', 'origin', 'https://github.com/fixture-owner/fixture-repo.git')
@@ -232,7 +236,7 @@ def test_workflow_admission_checks_trust_before_publishing_outputs(tmp_path, fix
     result, calls = invoke('admit', extra=env)
     assert result.returncode == 0, result.stderr
     assert dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines()) == {
-        'sha': tip, 'channel': 'commit', 'payload-version': '1.2.3'}
+        'sha': tip, 'channel': 'commit', 'payload-version': '1.2.4'}
     assert calls and all(call[1] == 'api' for call in calls)
     original = output.read_bytes()
     for key, value in [('BUILD_COMMIT', tip[:8]), ('TAG', 'v1.2.3'), ('UPLOAD_RELEASE', 'true'),
@@ -244,3 +248,26 @@ def test_workflow_admission_checks_trust_before_publishing_outputs(tmp_path, fix
         result, _ = invoke('admit', extra={**env, key: value})
         assert result.returncode != 0
         assert output.read_bytes() == original
+
+
+def test_commit_build_refuses_placeholder_desktop_version(tmp_path, fixture_repo):
+    repo, upstream, invoke = fixture_repo
+    (repo / 'apps' / 'desktop' / 'package.json').write_text(
+        '{"name": "fixture-desktop", "version": "0.0.0"}\n', encoding='utf-8')
+    git(repo, 'add', 'apps/desktop/package.json')
+    git(repo, 'commit', '-qm', 'placeholder desktop version')
+    tip = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'push', '-q', str(upstream), 'main')
+    output = tmp_path / 'output'
+    env = {'BUILD_COMMIT': tip, 'DEFAULT_BRANCH': 'main',
+           'GITHUB_REPOSITORY': 'fixture-owner/fixture-repo', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+           'GITHUB_REF': 'refs/heads/main',
+           'GITHUB_WORKFLOW_REF': 'fixture-owner/fixture-repo/.github/workflows/desktop-bundled-release.yml@refs/heads/main',
+           'GITHUB_ACTOR': 'maintainer', 'GITHUB_TRIGGERING_ACTOR': 'maintainer',
+           'GITHUB_OUTPUT': str(output), 'UPLOAD_RELEASE': 'false',
+           'BUNDLE_ENV_JSON': '{"HERMES_GUEST_ONBOARDING":"1","HERMES_HOME":null}'}
+    result, calls = invoke('admit', extra=env)
+    assert result.returncode != 0
+    assert '0.0.0' in result.stderr
+    assert not any(call[1:3] == ['workflow', 'run'] for call in calls)
+    assert not output.exists()

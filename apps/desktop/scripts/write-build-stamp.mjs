@@ -25,6 +25,19 @@ const DESKTOP_ROOT = resolve(import.meta.dirname, "..")
 const REPO_ROOT = resolve(DESKTOP_ROOT, "..", "..")
 const OUT_DIR = join(DESKTOP_ROOT, "build")
 const OUT_FILE = join(OUT_DIR, "install-stamp.json")
+const DESKTOP_PACKAGE_JSON = join(DESKTOP_ROOT, "package.json")
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+
+/** The desktop package.json is the one live version source. 0.0.0 is the
+ * pyproject placeholder, never a real desktop version. */
+export function readDesktopPackageVersion(readFile = readFileSync) {
+  try {
+    const { version } = JSON.parse(readFile(DESKTOP_PACKAGE_JSON, "utf8"))
+    return typeof version === "string" && SEMVER_RE.test(version) && version !== "0.0.0" ? version : null
+  } catch {
+    return null
+  }
+}
 
 function tryExec(argv, opts) {
   try {
@@ -207,7 +220,7 @@ function main() {
 /** One artifact schema for source, bundled and Light builds.
  * The PM bundle builder supplies launch paths only for bundled artifacts.
  */
-export function buildStampPayload(stamp, env = process.env, platform = process.platform, payload = null) {
+export function buildStampPayload(stamp, env = process.env, platform = process.platform, payload = null, packageVersion) {
   const variant = (env.HERMES_DESKTOP_VARIANT || "").trim()
   const channelBuild = channelBuildRequest(env)
   if (channelBuild && (stamp.commit !== channelBuild.commit || stamp.dirty)) throw new Error('Channel build identity does not match stamp')
@@ -219,6 +232,9 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
     throw new Error('Commit builds cannot also set a release tag')
   }
   const version = env.HERMES_PAYLOAD_VERSION || (env.HERMES_PAYLOAD_TAG || '').replace(/^v/, '') || null
+  // A plain local/CI build sets neither a payload version nor a tag, so fall
+  // back to the desktop package version instead of stamping a null version.
+  const desktopVersion = version ?? (packageVersion === undefined ? readDesktopPackageVersion() : packageVersion)
   // The bundle's baked runtime defaults/clears, recorded as data so the smoke
   // driver can predict the app's resolved Hermes home without reimplementing
   // the banner. Only commit bundles carry one, but the field is harmless when
@@ -232,10 +248,10 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
     dirty: stamp.dirty,
     source: channelBuild ? 'channel-build' : commitBuild ? 'commit-build' : stamp.source,
     commitDate: stamp.commitDate ?? null,
-    baseVersion: channelBuild?.sourceVersion ?? stamp.baseVersion ?? version?.split('-')[0] ?? null,
+    baseVersion: channelBuild?.sourceVersion ?? stamp.baseVersion ?? version?.split('-')[0] ?? desktopVersion ?? null,
     displayVersion: channelBuild
       ? `${channelBuild.sourceVersion} (${channelBuild.channel} #${channelBuild.sequence}, ${channelBuild.commit.slice(0, 7)})`
-      : stamp.displayVersion ?? version,
+      : stamp.displayVersion ?? version ?? desktopVersion,
     distance: stamp.distance ?? null
   }
 

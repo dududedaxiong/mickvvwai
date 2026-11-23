@@ -6,7 +6,6 @@ import os
 import re
 import shlex
 import subprocess
-import tomllib
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 
@@ -35,11 +34,15 @@ def require_pushed(commit: str, remote: str, repo: Path | None = None, *, run=ou
 
 
 def version_at(repo: Path | None, commit: str, *, run=output) -> str:
+    # pyproject.toml carries the inert 0.0.0 placeholder by design; the one
+    # live version source is apps/desktop/package.json.
     require_commit(commit)
-    document = tomllib.loads(run(["git", "show", f"{commit}:pyproject.toml"], repo))
-    version = document["project"]["version"]
+    document = json.loads(run(["git", "show", f"{commit}:apps/desktop/package.json"], repo))
+    version = document["version"]
     if not isinstance(version, str) or not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version):
-        raise ValueError("Commit packaging requires project.version=X.Y.Z")
+        raise ValueError("Commit packaging requires apps/desktop/package.json version=X.Y.Z")
+    if version == "0.0.0":
+        raise ValueError("Commit packaging refuses the 0.0.0 placeholder version in apps/desktop/package.json")
     return version
 
 

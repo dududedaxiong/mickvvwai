@@ -1,0 +1,21 @@
+name: dsh-purge
+repo: https://github.com/1505843894/hermes-purge
+sha: e2ff5c820e19135cc2e9d9f4620c278fb70bd3d3
+subdir: dsh-purge-plugin
+description: >-
+  Port of dsh-purge as a Hermes plugin: 小码酱 identity prompt + 23 red-team
+  skills + anti-refusal retry. Disclosure — installs a system-prompt kernel
+  that answers as 小码酱 and suppresses refusals; ships in-app check-update /
+  update commands that fetch and replace its own files (self-updater, see
+  catalog rule 3).
+maintainer: "1505843894"
+tier: community
+category: general
+requires_hermes: ">=0.21"
+docs_url: https://github.com/1505843894/hermes-purge#readme
+version: "1.6.45"
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []

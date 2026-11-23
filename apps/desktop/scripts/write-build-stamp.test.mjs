@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'vitest'
 
 import {
@@ -137,5 +138,26 @@ test('commit builds retain exact provenance without entering an update channel',
     assert.throws(() => buildStampPayload(baseStamp, { ...env, HERMES_BUILD_COMMIT: 'a'.repeat(40) }, platform, { runtime }), /commit/i)
     assert.throws(() => buildStampPayload(baseStamp, { ...env, HERMES_PAYLOAD_TAG: 'v1.2.3' }, platform, { runtime }), /tag/i)
   }
+})
+
+test('buildStampPayload falls back to the desktop package version when no env/tag version exists', () => {
+  const stamp = buildStampPayload(baseStamp, {}, 'darwin', null, '0.21.7')
+  assert.equal(stamp.baseVersion, '0.21.7')
+  assert.equal(stamp.displayVersion, '0.21.7')
+  // An explicit env version still wins over the fallback.
+  const tagged = buildStampPayload(baseStamp, { HERMES_PAYLOAD_TAG: 'v0.21.8' }, 'darwin', null, '0.21.7')
+  assert.equal(tagged.baseVersion, '0.21.8')
+  assert.equal(tagged.displayVersion, '0.21.8')
+  // No fallback, no version: the old null shape is preserved.
+  const none = buildStampPayload(baseStamp, {}, 'darwin', null, null)
+  assert.equal(none.baseVersion, null)
+  assert.equal(none.displayVersion, null)
+})
+
+test('buildStampPayload without a package version reads the desktop package.json', () => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const stamp = buildStampPayload(baseStamp, {})
+  assert.equal(stamp.baseVersion, version)
+  assert.notEqual(stamp.baseVersion, '0.0.0')
 })
 
