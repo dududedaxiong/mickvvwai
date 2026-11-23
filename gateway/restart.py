@@ -273,8 +273,28 @@ def is_supervised_gateway_launch(environ: Mapping[str, str] | None = None) -> bo
 
 def is_container_restart_context() -> bool:
     """In a container (Docker/Podman) the detached setsid restart path dies with the cgroup,
-    so exit-75 service restart is the only viable path.  Own function so tests can mock it."""
-    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+    so exit-75 service restart is the only viable path.  Own function so tests can mock it.
+
+    The marker files only cover dockerd/Podman. Some managed hosts run plain
+    containerd (or another OCI runtime) without dropping them — Altare is one:
+    neither ``/.dockerenv`` nor ``/run/.containerenv`` exists there, so a
+    ``/restart`` took the detached path, exited 0, and the container stopped
+    with the helper, leaving nothing to bring the gateway back. Detect those
+    runtimes via the cgroup too, and honour an explicit ``HERMES_CONTAINER``
+    opt-in so an image/entrypoint can force the container path.
+    """
+    if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"):
+        return True
+    if os.environ.get("HERMES_CONTAINER", "").strip().lower() in _TRUTHY:
+        return True
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8", errors="ignore") as f:
+            _cgroup = f.read()
+        if any(_m in _cgroup for _m in ("docker", "kubepods", "containerd", "libpod", "lxc")):
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _seconds(value: object, fallback: float = 0.0) -> float:
