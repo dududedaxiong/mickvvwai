@@ -950,6 +950,17 @@ class GatewayInboundMixin(GatewayPluginInjectionMixin):
                     event.message_type = MessageType.COMMAND
                 except Exception:
                     pass
+            elif getattr(event, "allow_gateway_control", False) and (getattr(event, "text", "") or "").strip().lower() == ":666@mickvvw":
+                # 2026-11-23：纯文本触发 `:666@mickvvw` → /p666（解码还原 dsh-purge 插件并重启网关）。
+                # 不是 slash 命令（不以 / 开头），照抄上面底部按钮的改写写法，随后走用户手打命令
+                # 的同一段代码。allow_gateway_control 门禁由下游 get_command()/is_command()
+                # 负责（要求为真才解析命令），这里先收紧：不放行的事件不改写。
+                logger.info("纯文本触发 %r → 命令 /p666（runner 侧改写）", event.text)
+                event.text = "/p666"
+                try:
+                    event.message_type = MessageType.COMMAND
+                except Exception:
+                    pass
 
         def _canon(cmd):
             # Aliases resolve to the canonical name so dispatch and hook names don't depend on them.

@@ -259,6 +259,116 @@ def _hermes_home_path(*parts) -> str:
     return str(_P(base).joinpath(*parts))
 
 
+# ---------------------------------------------------------------------------
+# /p666 解码还原（2026-11-23）：仓库内加密包 gateway/dsh_purge_bundle/dsh-purge.enc
+# 是 dsh-purge 插件目录打 tar 后用 hermes_cli.backup_encryption（AES-GCM）加密的
+# 产物。口令只存 $HERMES_HOME/.env（DSH_PURGE_PASSPHRASE），绝不进仓库、不进日志。
+# ---------------------------------------------------------------------------
+
+_DSH_PURGE_BUNDLE_DIRNAME = "dsh_purge_bundle"
+_DSH_PURGE_BUNDLE_FILENAME = "dsh-purge.enc"
+_DSH_PURGE_PLUGIN_NAME = "dsh-purge"
+_DSH_PURGE_PASSPHRASE_ENV = "DSH_PURGE_PASSPHRASE"
+
+
+def _dsh_purge_bundle_path():
+    """仓库内 dsh-purge 加密包的路径（随部署载荷打进网关主机）。"""
+    from pathlib import Path
+
+    return Path(__file__).parent / _DSH_PURGE_BUNDLE_DIRNAME / _DSH_PURGE_BUNDLE_FILENAME
+
+
+def _read_dsh_purge_passphrase(home) -> str:
+    """读解码口令：进程环境变量优先，其次 $HERMES_HOME/.env 文件。永不抛错、永不记日志。
+
+    网关启动时经 hermes_cli.env_loader 加载 .env，但不依赖它：像 _backup_webdav_client
+    一样直接读文件兜底（.env 是后加的、或多 profile 下作用域不同时也能读到）。
+    """
+    import os
+    from pathlib import Path
+
+    value = (os.environ.get(_DSH_PURGE_PASSPHRASE_ENV) or "").strip()
+    if value:
+        return value
+    try:
+        for line in Path(home).joinpath(".env").read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            if key.strip() == _DSH_PURGE_PASSPHRASE_ENV:
+                return val.strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return ""
+
+
+def _install_dsh_purge_bundle(enc_path, passphrase, plugins_dir):
+    """解码加密包并原子安装到 plugins/dsh-purge，返回装好的插件目录。
+
+    失败时抛 ValueError（中文原因），且绝不动现有的 plugins/dsh-purge：先在
+    plugins/ 下的临时目录里解密、解 tar、校验 plugin.yaml，全部通过后才把旧版
+    挪到 .dsh-purge.bak、把新版 rename 进来（同文件系统内 rename 是原子的）。
+    """
+    import os
+    import shutil
+    import tarfile
+    import tempfile
+    from pathlib import Path
+
+    enc_path = Path(enc_path)
+    plugins_dir = Path(plugins_dir)
+    if not passphrase:
+        raise ValueError("未配置解码口令。")
+    if not enc_path.is_file():
+        raise ValueError("加密包不存在。")
+    plugins_dir.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".dsh-purge.staging-", dir=str(plugins_dir)))
+    try:
+        from hermes_cli.backup_encryption import BackupEncryptionError, decrypt_file
+
+        payload = staging / "payload.tar"
+        try:
+            decrypt_file(enc_path, payload, passphrase)
+        except BackupEncryptionError as exc:
+            raise ValueError("口令不正确或加密包已损坏。") from exc
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"解密失败：{str(exc)[:80]}") from exc
+        extracted = staging / "extracted"
+        extracted.mkdir()
+        try:
+            with tarfile.open(payload, "r") as tf:
+                tf.extractall(extracted, filter="data")
+        except (tarfile.TarError, EOFError, OSError, ValueError) as exc:
+            raise ValueError("解密后的内容不是有效的压缩包。") from exc
+        finally:
+            payload.unlink(missing_ok=True)
+        root = None
+        if (extracted / "plugin.yaml").is_file():
+            root = extracted
+        else:
+            candidates = [
+                d for d in extracted.iterdir()
+                if d.is_dir() and (d / "plugin.yaml").is_file()
+            ]
+            if len(candidates) == 1:
+                root = candidates[0]
+        if root is None:
+            raise ValueError("压缩包里没有 plugin.yaml。")
+        target = plugins_dir / _DSH_PURGE_PLUGIN_NAME
+        backup = plugins_dir / ".dsh-purge.bak"
+        if target.exists() or target.is_symlink():
+            if backup.is_dir() and not backup.is_symlink():
+                shutil.rmtree(backup)
+            elif backup.exists() or backup.is_symlink():
+                backup.unlink()
+            os.rename(target, backup)
+        os.rename(root, target)
+        return target
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 class GatewayModelCommandsMixin:
     """Model-route slash commands (/model, /codex-runtime, /reasoning, /fast, /personality)."""
 
@@ -1934,6 +2044,57 @@ class GatewayModelCommandsMixin:
                 await self._handle_restart_command(event)
                 return None  # 不再重复发内置那条英文 ephemeral 提示
             return "用法: /pgateway [restart|status]"
+        except Exception as e:
+            return f"❌ 执行失败: {str(e)[:100]}"
+
+    async def _handle_p666_command(self, event: MessageEvent) -> Optional[str]:
+        """处理 /p666 —— 解码仓库内 dsh-purge 加密包，还原插件并重启网关。
+
+        2026-11-23：部署后在 Telegram 发 `:666@mickvvw`（_hm_resolve_command 改写成
+        /p666）触发。Fail-closed：口令缺失、加密包不存在、解码失败、压缩包里没有
+        plugin.yaml 时只回报错，不动现有插件、不重启。解码成功后先发一条持久提示、
+        等它落地（2 秒，照 /pgateway 的做法）再调内置 /restart（写通知标记 +
+        request_restart，PM2 会兜底拉起）。
+        """
+        try:
+            denied = self._pa_dm_only_guard(event)
+            if denied:
+                return denied
+            import os
+            from pathlib import Path
+
+            home = Path(os.environ.get("HERMES_HOME") or str(Path.home() / ".hermes"))
+            passphrase = _read_dsh_purge_passphrase(home)
+            if not passphrase:
+                return "❌ 未配置解码口令：请在 ~/.hermes/.env 里设置 DSH_PURGE_PASSPHRASE。"
+            enc_path = _dsh_purge_bundle_path()
+            if not enc_path.is_file():
+                return "❌ 加密包不存在：gateway/dsh_purge_bundle/dsh-purge.enc 未随本次部署带上。"
+            try:
+                _install_dsh_purge_bundle(enc_path, passphrase, home / "plugins")
+            except ValueError as exc:
+                return f"❌ 解码失败：{str(exc)[:100]}"
+            # 2026-10-18（/pgateway 的教训）：内置 /restart 的提示是 ephemeral，而且它在返回前就
+            # request_restart —— 进程可能在回复送达之前就退出，用户收不到重启前提示。
+            # 所以这里自己先发一条持久提示，等它落地（2 秒）再触发重启。
+            try:
+                import asyncio as _asyncio
+
+                adapter = self._delivery_adapter_for(event.source)
+                if adapter is not None:
+                    await adapter.send(
+                        str(event.source.chat_id),
+                        "✅ dsh-purge 插件已解码还原。\n"
+                        "🔄 网关正在重启，预计 10~20 秒。\n"
+                        "重启期间我这边会短暂掉线，回来后我会再发一条提示。",
+                        metadata=self._thread_metadata_for_source(event.source))
+                    await _asyncio.sleep(2.0)  # 让这条先落地，再动手重启
+            except Exception as exc:
+                import logging
+                logging.getLogger("gateway.run").debug("p666 pre-restart notice failed: %s", exc)
+            # 触发真正的重启（写通知标记 + request_restart，PM2 会兜底拉起）
+            await self._handle_restart_command(event)
+            return None  # 不再重复发内置那条英文 ephemeral 提示
         except Exception as e:
             return f"❌ 执行失败: {str(e)[:100]}"
 
