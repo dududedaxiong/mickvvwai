@@ -1,0 +1,63 @@
+# Onboarding static page -> GHCR (for Altare Docker App).
+#
+# Builds the nginx image serving onboarding/index.html + onboarding/install.sh
+# and pushes it to ghcr.io/dududedaxiong/mickvvwai-onboarding.
+#
+# Triggers: push to main touching onboarding/**, or manual dispatch
+# (Actions -> "Onboarding GHCR Build" -> Run workflow). The image is then
+# ghcr.io/dududedaxiong/mickvvwai-onboarding:<tag> (default tag: altare).
+# NOTE: workflow_dispatch resolves on the default branch, so this file must
+# stay on main for manual runs to work.
+name: Onboarding GHCR Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "onboarding/**"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (default: altare)"
+        required: false
+        default: "altare"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/dududedaxiong/mickvvwai-onboarding
+
+jobs:
+  build:
+    name: Build and push image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+password: <redacted>
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: onboarding
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ inputs.tag || 'altare' }}
+            ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

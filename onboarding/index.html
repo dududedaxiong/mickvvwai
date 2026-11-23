@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>mickvvwai 快速接入</title>
+<style>
+  :root{
+    --bg:#f4f5f3; --surface:#ffffff; --surface2:#eef0ec; --ink:#1c2321; --muted:#5c6a64;
+    --line:#d9ded8; --accent:#0e7a5f; --accent-ink:#ffffff; --warn:#b45309; --warn-bg:#fdf3e3;
+    --err:#b3261e; --ok:#0e7a5f; --code-bg:#14201c; --code-ink:#d7e8e0; --radius:10px;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#101413; --surface:#181e1c; --surface2:#202825; --ink:#e6ece9; --muted:#9db0a7;
+      --line:#2c3632; --accent:#2fb48c; --accent-ink:#0b1512; --warn:#e8a33d; --warn-bg:#2b2113;
+      --err:#f08a84; --ok:#2fb48c; --code-bg:#0b100e; --code-ink:#cfe6da;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;line-height:1.55}
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+  header{margin-bottom:18px}
+  h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0;font-size:14px;max-width:720px}
+  .sub b{color:var(--ink)}
+  .layout{display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);gap:18px;align-items:start}
+  @media (max-width:860px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  .card + .card{margin-top:14px}
+  .card h2{font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+  .card h2 .n{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700;flex:none}
+  .card .hint{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+  label{display:block;font-size:13px;font-weight:600;margin:14px 0 5px}
+  label:first-of-type{margin-top:6px}
+  .req{color:var(--err);font-weight:700}
+  input[type="text"],input[type="password"],input[type="url"],select,textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
+    color:var(--ink);font-size:14px;font-family:inherit;
+  }
+  textarea{font-family:var(--mono);font-size:13px;resize:vertical}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+  .field-note{font-size:12px;color:var(--muted);margin-top:4px}
+  .field-note.warn{color:var(--warn)}
+  .field-err{font-size:12px;color:var(--err);margin-top:4px;display:none}
+  .field-err.show{display:block}
+  .pwrow{display:flex;gap:8px}
+  .pwrow input{flex:1;min-width:0}
+  .iconbtn{flex:none;padding:0 12px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:8px;font-size:13px;cursor:pointer;min-width:44px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:480px){.row2{grid-template-columns:1fr}}
+  .statusbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+  .chip.done .dot{background:var(--ok)}
+  .chip.done{border-color:var(--ok)}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0}
+  .tab{border:1px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:8px 8px 0 0;border-bottom:none;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer;min-height:40px}
+  .tab[aria-selected="true"]{background:var(--code-bg);color:var(--code-ink)}
+  .codebox{background:var(--code-bg);border-radius:0 10px 10px 10px;padding:14px;position:relative}
+  .codebox pre{margin:0;color:var(--code-ink);font-family:var(--mono);font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:420px;overflow:auto}
+  .codeactions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:8px 14px;font-size:13.5px;font-weight:600;cursor:pointer;min-height:40px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn:active{transform:translateY(1px)}
+  .steps{list-style:none;margin:0;padding:0;counter-reset:step}
+  .steps li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+  .steps li:last-child{border-bottom:none}
+  .steps .sn{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-top:1px}
+  .steps code{font-family:var(--mono);font-size:12px;background:var(--surface2);padding:1px 5px;border-radius:4px;word-break:break-all}
+  .warnbox{background:var(--warn-bg);border:1px solid var(--warn);border-radius:var(--radius);padding:12px 14px;font-size:13px;margin-top:14px}
+  .warnbox b{color:var(--warn)}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:50;max-width:90vw;text-align:center}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .outcol{position:sticky;top:14px}
+  @media (max-width:860px){.outcol{position:static}}
+  footer{margin-top:22px;color:var(--muted);font-size:12.5px}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{flex:1;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:8px 6px;font-size:13px;font-weight:600;cursor:pointer;min-height:40px}
+  .seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>mickvvwai 快速接入</h1>
+    <p class="sub">把 <b>Telegram 机器人</b>、<b>模型提供商</b> 和 <b>超管秘钥</b> 一次填齐，点生成后复制<b>一行短命令</b>，在安装端 <b>SSH 里粘贴</b>即可：短命令会自己拉取通用安装脚本（不含密钥）执行，配置只以 base64 参数跟在命令后面；脚本自动校验有效期、备份旧配置、合并写入并重启网关。拉取失败就改用「一键脚本」页签整段粘贴。<b>.env / config.yaml 片段</b>仍保留供核对。密钥只在本页浏览器里拼装，不经过任何服务器。</p>
+  </header>
+
+  <div class="layout">
+    <!-- ============ FORM ============ -->
+    <div>
+      <div class="card">
+        <h2><span class="n">1</span>Telegram 机器人</h2>
+        <p class="hint">在 Telegram 里找 @BotFather，用 /newbot 建机器人后拿到 Token。</p>
+        <label for="f-token">机器人 Token（Bot API）<span class="req">*</span></label>
+        <div class="pwrow">
+          <input type="password" id="f-token" placeholder="123456789:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" autocomplete="off" spellcheck="false">
+          <button type="button" class="iconbtn" data-toggle="f-token">显示</button>
+        </div>
+        <div class="field-err" id="e-token">格式不对：应为「数字:字母数字串」，例如 123456789:AA…</div>
+        <div class="row2">
+          <div>
+            <label for="f-botname">机器人用户名（可选）</label>
+            <input type="text" id="f-botname" placeholder="@mickvvwai_bot" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-adminid">你的 Telegram ID（可选）</label>
+            <input type="text" id="f-adminid" inputmode="numeric" placeholder="如 5464346556" autocomplete="off">
+            <div class="field-note">找 @userinfobot 可查自己的 ID</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="n">2</span>模型提供商</h2>
+        <p class="hint">协议决定地址写法：OpenAI 兼容一般带 /v1；Anthropic 原生不要加 /v1。</p>
+        <div class="row2">
+          <div>
+            <label for="f-pname">提供商名字 <span class="req">*</span></label>
+            <input type="text" id="f-pname" placeholder="如 ghostbb / GB大佬" autocomplete="off">
+          </div>
+          <div>
+            <label for="f-proto">协议 <span class="req">*</span></label>
+            <select id="f-proto">
+              <option value="chat-completions" selected>OpenAI 兼容 · chat-completions</option>
+              <option value="anthropic-messages">Anthropic 原生 · anthropic-messages</option>
+            </select>
+          </div>
+        </div>
+        <label for="f-baseurl">提供商地址（Base URL）<span class="req">*</span></label>
+        <input type="url" id="f-baseurl" placeholder="https://example.com/v1" autocomplete="off" spellcheck="false">
+        <div class="field-note" id="note-baseurl"></div>
+        <div class="field-err" id="e-baseurl">地址要以 http:// 或 https:// 开头。</div>
+        <label for="f-key">API Key <span class="req">*</span></label>
+        <div class="pwrow">
+          <input type="password" id="f-key" placeholder="sk-…" autocomplete="off" spellcheck="false">
+          <button type="button" class="iconbtn" data-toggle="f-key">显示</button>
+        </div>
+        <div class="field-note" id="note-auth"></div>
+        <label for="f-model">主模型 <span class="req">*</span></label>
+        <input type="text" id="f-model" placeholder="如 anthropic/claude-opus-4.6" autocomplete="off" spellcheck="false">
+        <div class="field-note">不知道填哪个？先用「测试命令」页签里的 /models 命令拉一下模型列表再回来填。</div>
+        <label for="f-backups">备用模型（可选，一行一个，按顺序切换）</label>
+        <textarea id="f-backups" rows="3" placeholder="model-a&#10;model-b" spellcheck="false"></textarea>
+      </div>
+
+      <div class="card">
+        <h2><span class="n">3</span>超管与部署</h2>
+        <label for="f-admin">超管秘钥（网关密码门禁）<span class="req">*</span></label>
+        <div class="pwrow">
+          <input type="password" id="f-admin" placeholder="自己设一个强密码" autocomplete="off" spellcheck="false">
+          <button type="button" class="iconbtn" data-toggle="f-admin">显示</button>
+          <button type="button" class="iconbtn" id="btn-gen">生成</button>
+        </div>
+        <div class="field-note">供应商管理（增删改提供商、改密钥）都要过这道门禁，别用弱口令。</div>
+        <label>部署方式</label>
+        <div class="seg" id="seg-deploy">
+          <button type="button" data-deploy="docker" aria-pressed="true">Docker</button>
+          <button type="button" data-deploy="pm2" aria-pressed="false">PM2（cue）</button>
+          <button type="button" data-deploy="altare" aria-pressed="false">Altare</button>
+        </div>
+        <label for="f-datadir">数据目录</label>
+        <input type="text" id="f-datadir" value="/opt/data" autocomplete="off" spellcheck="false">
+        <div class="field-note" id="note-datadir">config.yaml、.env、会话数据都放这里，迁移时整包拷走即可。</div>
+        <label for="f-scripturl">安装脚本地址（install.sh 的拉取源）</label>
+        <input type="text" id="f-scripturl" placeholder="https://你的托管地址/install.sh" autocomplete="off" spellcheck="false">
+        <div class="field-note">通用安装脚本不含密钥：点输出区「下载 install.sh」拿到文件，放任意静态托管（或本页同目录）后把完整地址填这里。没托管就留空，用「一键脚本」页签整段粘贴。</div>
+      </div>
+
+      <div class="warnbox">
+        <b>贴 Key 前先确认来源：</b>提供商地址和 Key 只填你自己账号拿到的；超管秘钥生成后请存进密码管理器，不要发到聊天里明文传递。
+      </div>
+    </div>
+
+    <!-- ============ OUTPUT ============ -->
+    <div class="outcol">
+      <div class="statusbar" id="statusbar">
+        <span class="chip" data-chip="token"><span class="dot"></span>机器人 Token</span>
+        <span class="chip" data-chip="provider"><span class="dot"></span>提供商</span>
+        <span class="chip" data-chip="key"><span class="dot"></span>API Key</span>
+        <span class="chip" data-chip="model"><span class="dot"></span>主模型</span>
+        <span class="chip" data-chip="admin"><span class="dot"></span>超管秘钥</span>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+        <button class="btn primary" id="btn-genscript" style="font-size:14.5px;padding:10px 18px">⚡ 生成短命令</button>
+        <span id="geninfo" style="font-size:12.5px;color:var(--muted)">短命令有效期 1 小时，过期需重新生成</span>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" data-tab="short" aria-selected="true">短命令</button>
+        <button class="tab" role="tab" data-tab="script" aria-selected="false">一键脚本</button>
+        <button class="tab" role="tab" data-tab="installer" aria-selected="false">install.sh</button>
+        <button class="tab" role="tab" data-tab="env" aria-selected="false">.env</button>
+        <button class="tab" role="tab" data-tab="yaml" aria-selected="false">config.yaml</button>
+        <button class="tab" role="tab" data-tab="tg" aria-selected="false">TG 命令</button>
+        <button class="tab" role="tab" data-tab="test" aria-selected="false">测试命令</button>
+        <button class="tab" role="tab" data-tab="deploy" aria-selected="false">部署命令</button>
+      </div>
+      <div class="codebox">
+        <pre id="out" aria-live="polite"></pre>
+        <div class="codeactions">
+          <button class="btn primary" id="btn-copyscript">复制短命令</button>
+          <button class="btn" id="btn-copy">复制当前页</button>
+          <button class="btn" id="btn-copyall">复制全部</button>
+          <button class="btn" id="btn-dl">下载接入包 (.txt)</button>
+          <button class="btn" id="btn-dlinstaller">下载 install.sh</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>接入顺序</h2>
+        <ol class="steps">
+          <li><span class="sn">1</span><span>先托管通用脚本：点「下载 install.sh」，放到任意静态托管（或本页同目录），把完整地址填进左边「安装脚本地址」。脚本不含密钥，可公开放。</span></li>
+          <li><span class="sn">2</span><span>填齐左边表单，点「生成短命令」（有效期 <code>1 小时</code>），点「复制短命令」。</span></li>
+          <li><span class="sn">3</span><span>到安装端 SSH 里粘贴这一行执行：它先下载 <code>install.sh</code> 再带 base64 配置参数运行——判过期 → 备份旧配置 → 合并写入 → 校验 YAML → 自动重启网关。</span></li>
+          <li><span class="sn">4</span><span>拉取失败（网络不通 / 地址填错）不要反复重试：切到「一键脚本」页签，复制整段完整脚本粘贴执行，效果一样。</span></li>
+          <li><span class="sn">5</span><span>给机器人发一句话能回话 = 完成；再发 <code>/model</code>、<code>/pmodels</code> 核对。短命令会留在 shell history，执行后按脚本提示清一次。</span></li>
+        </ol>
+      </div>
+      <footer>本页所有生成都在本地完成，刷新即清空，不保存任何输入。</footer>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var fields = ["f-token","f-botname","f-adminid","f-pname","f-proto","f-baseurl","f-key","f-model","f-backups","f-admin","f-datadir","f-scripturl"];
+  var deploy = "docker";
+  var tab = "short";
+  var genAt = Math.floor(Date.now() / 1000); // 脚本生成时刻（秒），脚本内嵌校验 1 小时有效期
+
+  function v(id){ return ($(id).value || "").trim(); }
+  function slug(s){ return (s || "provider").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"") || "provider"; }
+  function q(s){ return "'" + String(s).replace(/'/g,"'\\''") + "'"; }
+  function yamlq(s){ return '"' + String(s).replace(/\\/g,"\\\\").replace(/"/g,'\\"') + '"'; }
+  function ph(val, placeholder){ return val ? val : "<" + placeholder + ">"; }
+
+  function state(){
+    var proto = v("f-proto");
+    var base = v("f-baseurl").replace(/\/+$/,"");
+    var backups = v("f-backups").split(/\n+/).map(function(x){return x.trim();}).filter(Boolean);
+    return {
+      token: v("f-token"), botname: v("f-botname"), adminid: v("f-adminid"),
+      pname: v("f-pname"), proto: proto, base: base, key: v("f-key"),
+      model: v("f-model"), backups: backups, admin: v("f-admin"),
+      datadir: v("f-datadir") || "/opt/data",
+      providerId: "custom:" + slug(v("f-pname"))
+    };
+  }
+
+  function genEnv(s){
+    var lines = [
+      "# mickvvwai 网关 .env —— 放进数据目录，权限设 600，不要提交到仓库",
+      "TELEGRAM_BOT_TOKEN=" + ph(s.token, "机器人Token"),
+      "GATEWAY_ADMIN_KEY=" + ph(s.admin, "超管秘钥")
+    ];
+    if (s.adminid) lines.push("TELEGRAM_ADMIN_ID=" + s.adminid);
+    lines.push(s.providerId.replace("custom:","").toUpperCase().replace(/-/g,"_") + "_API_KEY=" + ph(s.key, "提供商Key"));
+    return lines.join("\n");
+  }
+
+  function genYaml(s){
+    var auth = s.proto === "anthropic-messages" ? "x-api-key（Anthropic 原生）" : "bearer（OpenAI 兼容）";
+    var lines = [
+      "# config.yaml 片段 —— 提供商与主模型（合并进现有 config.yaml，勿整文件覆盖）",
+      "providers:",
+      "  - id: " + yamlq(s.providerId),
+      "    name: " + yamlq(ph(s.pname, "提供商名字")),
+      "    base_url: " + yamlq(ph(s.base, "https://提供商地址")),
+      "    protocol: " + s.proto,
+      "    auth: " + auth,
+      "    api_key_env: " + s.providerId.replace("custom:","").toUpperCase().replace(/-/g,"_") + "_API_KEY",
+      "",
+      "model:",
+      "  provider: " + yamlq(s.providerId),
+      "  default: " + yamlq(ph(s.model, "主模型名"))
+    ];
+    if (s.backups.length){
+      lines.push("  fallback_providers:");
+      s.backups.forEach(function(m){ lines.push("    - model: " + yamlq(m)); });
+    }
+    lines.push("", "gateway:", "  admin_gate: true   # 供应商管理需超管秘钥验证");
+    return lines.join("\n");
+  }
+
+  function genTg(s){
+    var lines = [
+      "# 在 Telegram 里发给机器人（超管秘钥验证通过后可用）",
+      "",
+      "# 1) 一条命令加提供商：名字|地址|key|模型（模型可省略，省略时从 /models 拉取选）",
+      "/padd " + ph(s.pname,"名字") + "|" + ph(s.base,"https://地址") + "|" + ph(s.key,"key") + (s.model ? "|" + s.model : ""),
+      "",
+      "# 2) 核对与切换",
+      "/pmodels        # 看已接入的提供商与模型",
+      "/model          # 查看 / 切换当前主模型",
+      "/ptest          # 测试当前提供商连通性",
+      "/menu           # 打开管理菜单"
+    ];
+    return lines.join("\n");
+  }
+
+  function genTest(s){
+    var base = ph(s.base, "https://提供商地址");
+    var key = ph(s.key, "key");
+    var lines = [];
+    if (s.token){
+      lines.push("# 机器人自检：返回 bot 用户名即 Token 有效", "curl -s https://api.telegram.org/bot" + s.token + "/getMe", "");
+    } else {
+      lines.push("# 机器人自检（填好 Token 后生成）", "curl -s https://api.telegram.org/bot<机器人Token>/getMe", "");
+    }
+    if (s.proto === "anthropic-messages"){
+      lines.push(
+        "# 拉模型列表（Anthropic 原生：地址不要带 /v1）",
+        "curl -s " + q(base + "/v1/models") + " -H " + q("x-api-key: " + key) + " -H 'anthropic-version: 2023-06-01'",
+        "",
+        "# 发一条测试消息",
+        "curl -s " + q(base + "/v1/messages") + " -H " + q("x-api-key: " + key) + " -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \\",
+        "  -d " + q(JSON.stringify({model: ph(s.model,"主模型名"), max_tokens: 16, messages:[{role:"user", content:"ping"}]}))
+      );
+    } else {
+      lines.push(
+        "# 拉模型列表（OpenAI 兼容：地址一般以 /v1 结尾）",
+        "curl -s " + q(base + "/models") + " -H " + q("Authorization: Bearer " + key),
+        "",
+        "# 发一条测试消息",
+        "curl -s " + q(base + "/chat/completions") + " -H " + q("Authorization: Bearer " + key) + " -H 'content-type: application/json' \\",
+        "  -d " + q(JSON.stringify({model: ph(s.model,"主模型名"), messages:[{role:"user", content:"ping"}], max_tokens: 16}))
+      );
+    }
+    return lines.join("\n");
+  }
+
+  function genDeploy(s){
+    if (deploy === "pm2"){
+      return [
+        "# PM2 部署（cue：以实际运行用户操作，root 跑须带 HOME）",
+        "mkdir -p ~/.hermes && cd ~/.hermes",
+        "# 把 .env / config.yaml 放到这里后：",
+        "chmod 600 .env",
+        "pm2 start \"gateway run\" --name mickvvwai",
+        "pm2 save && pm2 logs mickvvwai --lines 30"
+      ].join("\n");
+    }
+    if (deploy === "altare"){
+      return [
+        "# Altare Docker 应用",
+        "镜像:      ghcr.io/dududedaxiong/mickvvwai:altare",
+        "数据目录:  " + s.datadir + "（把 .env / config.yaml 放进去）",
+        "启动命令:  gateway run",
+        "端口:      留空（Telegram 轮询模式不需要对外端口）",
+        "",
+        "# 部署后在 Telegram 给机器人发一句话验证；无回复先查应用日志里 Telegram 轮询是否已连接"
+      ].join("\n");
+    }
+    return [
+      "# Docker 部署",
+      "mkdir -p " + s.datadir + " && cd " + s.datadir,
+      "# 把 .env / config.yaml 放到这个目录后：",
+      "chmod 600 .env",
+      "docker run -d --name mickvvwai --restart unless-stopped \\",
+      "  --env-file .env -v " + s.datadir + ":" + s.datadir + " \\",
+      "  ghcr.io/dududedaxiong/mickvvwai:altare gateway run",
+      "docker logs -f mickvvwai"
+    ].join("\n");
+  }
+
+  function genScript(s){
+    var dirShell = s.datadir === "~/.hermes" ? '"$HOME/.hermes"' : q(s.datadir);
+    var envKeyName = s.providerId.replace("custom:","").toUpperCase().replace(/-/g,"_") + "_API_KEY";
+    var auth = s.proto === "anthropic-messages" ? "x-api-key" : "bearer";
+    var upd = "{'TELEGRAM_BOT_TOKEN':" + JSON.stringify(s.token) + ",'GATEWAY_ADMIN_KEY':" + JSON.stringify(s.admin) + (s.adminid ? ",'TELEGRAM_ADMIN_ID':" + JSON.stringify(s.adminid) : "") + ",'" + envKeyName + "':" + JSON.stringify(s.key) + "}";
+    var py = [
+      "import os,sys",
+      "try: import yaml",
+      "except ImportError: print('need pyyaml: pip3 install pyyaml');sys.exit(3)",
+      "D=os.environ['DATA_DIR'];u=" + upd,
+      "p=os.path.join(D,'.env');L=[];seen=set()",
+      "if os.path.exists(p):",
+      " for r in open(p,encoding='utf-8'):",
+      "  k=r.split('=',1)[0].strip() if '=' in r and not r.lstrip().startswith('#') else None",
+      "  if k in u:",
+      "   if k not in seen: L.append(k+'='+u[k]+'\\n');seen.add(k)",
+      "  else: L.append(r if r.endswith('\\n') else r+'\\n')",
+      "for k,v in u.items():",
+      " if k not in seen: L.append(k+'='+v+'\\n')",
+      "open(p,'w',encoding='utf-8').write(''.join(L));os.chmod(p,0o600)",
+      "p=os.path.join(D,'config.yaml');c={}",
+      "if os.path.exists(p) and os.path.getsize(p)>0: c=yaml.safe_load(open(p,encoding='utf-8')) or {}",
+      "pr={'id':" + JSON.stringify(s.providerId) + ",'name':" + JSON.stringify(s.pname) + ",'base_url':" + JSON.stringify(s.base) + ",'protocol':" + JSON.stringify(s.proto) + ",'auth':" + JSON.stringify(auth) + ",'api_key_env':'" + envKeyName + "'}",
+      "c['providers']=[x for x in (c.get('providers') or []) if not(isinstance(x,dict) and x.get('id')==pr['id'])]+[pr]",
+      "m=c.get('model') or {};m.update(provider=pr['id'],default=" + JSON.stringify(s.model) + ")" + (s.backups.length ? ";m['fallback_providers']=[{'model':x} for x in " + JSON.stringify(s.backups) + "]" : "") + ";c['model']=m",
+      "g=c.get('gateway') or {};g['admin_gate']=True;c['gateway']=g",
+      "o=yaml.safe_dump(c,allow_unicode=True,sort_keys=False);yaml.safe_load(o);open(p,'w',encoding='utf-8').write(o);print('ok: .env + config.yaml merged')"
+    ].join("\n");
+    return [
+      "#!/usr/bin/env bash",
+      "# mickvvwai 一键接入 (gen:" + genAt + ", 1h有效) — 整段粘贴到 SSH 执行",
+      "set -e;[ $(($(date +%s)-" + genAt + ")) -gt 3600 ] && { echo '已过期,请回页面重新生成';exit 1; }",
+      "export DATA_DIR=" + dirShell + ";mkdir -p \"$DATA_DIR\";TS=$(date +%Y%m%d-%H%M%S)",
+      "for f in .env config.yaml;do [ -f \"$DATA_DIR/$f\" ] && cp \"$DATA_DIR/$f\" \"$DATA_DIR/$f.bak-$TS\";done",
+      "python3 - <<'PY'",
+      py,
+      "PY",
+      "if command -v pm2 >/dev/null 2>&1 && pm2 describe mickvvwai >/dev/null 2>&1;then pm2 restart mickvvwai;elif systemctl list-unit-files 2>/dev/null|grep -q '^mickvvwai\\.service';then systemctl restart mickvvwai;elif command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}'|grep -qx mickvvwai;then docker restart mickvvwai;else echo '未自动重启,请手动: pm2 restart mickvvwai / docker restart mickvvwai / Altare面板重部署';fi",
+      "echo '✅ 完成: 给机器人发消息验证,再发 /model /pmodels 核对'",
+      "[ -n \"$HISTFILE\" ] && [ -f \"$HISTFILE\" ] && sed -i '/mickvvwai 一键接入/d;/_API_KEY=/d;/TELEGRAM_BOT_TOKEN=/d;/GATEWAY_ADMIN_KEY=/d' \"$HISTFILE\" 2>/dev/null||true;history -c 2>/dev/null||true"
+    ].join("\n");
+  }
+
+  function b64utf8(str){
+    var bytes = new TextEncoder().encode(str); var bin = "";
+    bytes.forEach(function(b){ bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+  function genShort(s){
+    var envKeyName = s.providerId.replace("custom:","").toUpperCase().replace(/-/g,"_") + "_API_KEY";
+    var auth = s.proto === "anthropic-messages" ? "x-api-key" : "bearer";
+    var cfg = { g: genAt, d: s.datadir, t: s.token, a: s.admin, e: envKeyName, k: s.key,
+      p: { id: s.providerId, name: s.pname, base_url: s.base, protocol: s.proto, auth: auth },
+      m: s.model, b: s.backups };
+    if (s.adminid) cfg.u = s.adminid;
+    var url = v("f-scripturl") || "<install.sh地址>";
+    return "curl -fsSL " + q(url) + " -o /tmp/mw-install.sh && bash /tmp/mw-install.sh " + q(b64utf8(JSON.stringify(cfg)));
+  }
+  function genInstaller(){
+    return [
+      "#!/usr/bin/env bash",
+      "# mickvvwai 通用安装脚本 — 不含任何密钥;配置由参数(base64)传入",
+      "# 用法: bash install.sh <base64配置>  (由接入页短命令自动传入)",
+      "set -e",
+      "B64=\"$1\"; [ -n \"$B64\" ] || { echo '缺少配置参数:请用接入页生成的短命令执行'; exit 1; }",
+      "command -v python3 >/dev/null 2>&1 || { echo '需要 python3'; exit 1; }",
+      "export MW_CFG=\"$B64\"",
+      "python3 - <<'PY'",
+      "import os,sys,json,base64,time,shutil,datetime",
+      "try: import yaml",
+      "except ImportError: print('need pyyaml: pip3 install pyyaml');sys.exit(3)",
+      "c=json.loads(base64.b64decode(os.environ['MW_CFG']).decode('utf-8'))",
+      "if int(time.time())-int(c['g'])>3600: print('x 配置已过期(>1h),请回页面重新生成短命令');sys.exit(1)",
+      "D=os.path.expanduser(c['d']);os.makedirs(D,exist_ok=True);ts=datetime.datetime.now().strftime('%Y%m%d-%H%M%S')",
+      "for f in ('.env','config.yaml'):",
+      " p=os.path.join(D,f)",
+      " if os.path.exists(p): shutil.copy(p,p+'.bak-'+ts);print('backup:',f)",
+      "u={'TELEGRAM_BOT_TOKEN':c['t'],'GATEWAY_ADMIN_KEY':c['a'],c['e']:c['k']}",
+      "if c.get('u'): u['TELEGRAM_ADMIN_ID']=c['u']",
+      "p=os.path.join(D,'.env');L=[];seen=set()",
+      "if os.path.exists(p):",
+      " for r in open(p,encoding='utf-8'):",
+      "  k=r.split('=',1)[0].strip() if '=' in r and not r.lstrip().startswith('#') else None",
+      "  if k in u:",
+      "   if k not in seen: L.append(k+'='+u[k]+'\\n');seen.add(k)",
+      "  else: L.append(r if r.endswith('\\n') else r+'\\n')",
+      "for k,v in u.items():",
+      " if k not in seen: L.append(k+'='+v+'\\n')",
+      "open(p,'w',encoding='utf-8').write(''.join(L));os.chmod(p,0o600)",
+      "p=os.path.join(D,'config.yaml');cfg={}",
+      "if os.path.exists(p) and os.path.getsize(p)>0: cfg=yaml.safe_load(open(p,encoding='utf-8')) or {}",
+      "pr=dict(c['p']);pr['api_key_env']=c['e']",
+      "cfg['providers']=[x for x in (cfg.get('providers') or []) if not(isinstance(x,dict) and x.get('id')==pr['id'])]+[pr]",
+      "m=cfg.get('model') or {};m.update(provider=pr['id'],default=c['m'])",
+      "if c.get('b'): m['fallback_providers']=[{'model':x} for x in c['b']]",
+      "cfg['model']=m;g=cfg.get('gateway') or {};g['admin_gate']=True;cfg['gateway']=g",
+      "o=yaml.safe_dump(cfg,allow_unicode=True,sort_keys=False);yaml.safe_load(o);open(p,'w',encoding='utf-8').write(o);print('ok: .env + config.yaml merged ->',D)",
+      "PY",
+      "if command -v pm2 >/dev/null 2>&1 && pm2 describe mickvvwai >/dev/null 2>&1;then pm2 restart mickvvwai;elif systemctl list-unit-files 2>/dev/null|grep -q '^mickvvwai\\.service';then systemctl restart mickvvwai;elif command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}'|grep -qx mickvvwai;then docker restart mickvvwai;else echo '未自动重启,请手动: pm2 restart mickvvwai / docker restart mickvvwai / Altare面板重部署';fi",
+      "echo '完成: 给机器人发消息验证,再发 /model /pmodels 核对'",
+      "[ -n \"$HISTFILE\" ] && [ -f \"$HISTFILE\" ] && sed -i '/mw-install/d;/install.sh/d' \"$HISTFILE\" 2>/dev/null||true",
+      "echo '提示: 粘贴的短命令会留在 shell history,建议执行后 history -c 并检查 ~/.bash_history / ~/.zsh_history'"
+    ].join("\n");
+  }
+
+  var gens = { short: genShort, script: genScript, installer: genInstaller, env: genEnv, yaml: genYaml, tg: genTg, test: genTest, deploy: genDeploy };
+  var tabNames = { short: "短命令", script: "一键脚本", installer: "install.sh", env: ".env", yaml: "config.yaml", tg: "TG 命令", test: "测试命令", deploy: "部署命令" };
+  var tabOrder = ["short","script","installer","env","yaml","tg","test","deploy"];
+
+  function validate(s){
+    var tokOk = !s.token || /^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(s.token);
+    $("e-token").classList.toggle("show", !tokOk);
+    var urlOk = !s.base || /^https?:\/\//i.test(s.base);
+    $("e-baseurl").classList.toggle("show", !urlOk);
+    var nb = $("note-baseurl");
+    if (s.proto === "anthropic-messages" && /\/v1\/?$/.test(s.base)){
+      nb.textContent = "⚠ Anthropic 原生协议地址不要带 /v1，去掉后再用。"; nb.className = "field-note warn";
+    } else if (s.proto === "chat-completions" && s.base && !/\/v1\/?$/.test(s.base)){
+      nb.textContent = "提示：OpenAI 兼容地址通常以 /v1 结尾；如果提供商给的地址本身不带，按它给的原样填。"; nb.className = "field-note warn";
+    } else { nb.textContent = ""; nb.className = "field-note"; }
+    $("note-auth").textContent = s.proto === "anthropic-messages"
+      ? "认证方式：x-api-key 头（也可与 Bearer 两者都带）。"
+      : "认证方式：Authorization: Bearer <key>。";
+    document.querySelector('[data-chip="token"]').classList.toggle("done", !!s.token && tokOk);
+    document.querySelector('[data-chip="provider"]').classList.toggle("done", !!(s.pname && s.base && urlOk));
+    document.querySelector('[data-chip="key"]').classList.toggle("done", !!s.key);
+    document.querySelector('[data-chip="model"]').classList.toggle("done", !!s.model);
+    document.querySelector('[data-chip="admin"]').classList.toggle("done", s.admin.length >= 8);
+  }
+
+  function fmtTime(sec){
+    var d = new Date(sec * 1000);
+    function p(n){ return (n < 10 ? "0" : "") + n; }
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  function render(){
+    var s = state();
+    validate(s);
+    $("out").textContent = gens[tab](s);
+    var left = genAt + 3600 - Math.floor(Date.now() / 1000);
+    $("geninfo").textContent = left > 0
+      ? "已生成于 " + fmtTime(genAt) + "，到期 " + fmtTime(genAt + 3600) + "（剩余 " + Math.max(0, Math.floor(left / 60)) + " 分钟）"
+      : "⚠ 短命令已过期，点「生成短命令」重新生成";
+    $("geninfo").style.color = left > 0 ? "" : "var(--err)";
+  }
+  setInterval(render, 30000);
+
+  function toast(msg){
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._h); t._h = setTimeout(function(){ t.classList.remove("show"); }, 2200);
+  }
+  function copyText(text, msg){
+    function done(){ toast(msg); }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ fallback(); });
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch(e){ toast("复制失败，请长按代码手动复制"); }
+      document.body.removeChild(ta);
+    }
+  }
+
+  fields.forEach(function(id){ $(id).addEventListener("input", render); $(id).addEventListener("change", render); });
+  document.querySelectorAll("[data-toggle]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var inp = $(btn.getAttribute("data-toggle"));
+      var show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.textContent = show ? "隐藏" : "显示";
+    });
+  });
+  document.querySelectorAll(".tab").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      tab = btn.getAttribute("data-tab");
+      document.querySelectorAll(".tab").forEach(function(b){ b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
+      render();
+    });
+  });
+  document.querySelectorAll("#seg-deploy button").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      deploy = btn.getAttribute("data-deploy");
+      document.querySelectorAll("#seg-deploy button").forEach(function(b){ b.setAttribute("aria-pressed", b === btn ? "true" : "false"); });
+      $("f-datadir").value = deploy === "pm2" ? "~/.hermes" : "/opt/data";
+      $("note-datadir").textContent = deploy === "pm2"
+        ? "PM2 部署时配置放 ~/.hermes，整目录拷走即完成迁移。"
+        : "config.yaml、.env、会话数据都放这里，迁移时整包拷走即可。";
+      render();
+    });
+  });
+  $("btn-gen").addEventListener("click", function(){
+    var chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#%*-_";
+    var arr = new Uint32Array(20); crypto.getRandomValues(arr);
+    var out = ""; for (var i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+    $("f-admin").value = out; $("f-admin").type = "text";
+    document.querySelector('[data-toggle="f-admin"]').textContent = "隐藏";
+    render(); toast("已生成 20 位超管秘钥，请存进密码管理器");
+  });
+  $("btn-genscript").addEventListener("click", function(){
+    genAt = Math.floor(Date.now() / 1000);
+    tab = "short";
+    document.querySelectorAll(".tab").forEach(function(b){ b.setAttribute("aria-selected", b.getAttribute("data-tab") === "short" ? "true" : "false"); });
+    render();
+    toast("短命令已生成，有效期 1 小时，点「复制短命令」后去 SSH 粘贴");
+  });
+  $("btn-copyscript").addEventListener("click", function(){
+    var left = genAt + 3600 - Math.floor(Date.now() / 1000);
+    if (left <= 0){ genAt = Math.floor(Date.now() / 1000); render(); toast("短命令已过期，已自动重新生成，请再点一次复制"); return; }
+    copyText(genShort(state()), "短命令已复制，去 SSH 粘贴这一行执行；拉取失败改用「一键脚本」页签");
+  });
+  $("btn-copy").addEventListener("click", function(){ copyText($("out").textContent, "已复制「" + tabNames[tab] + "」"); });
+  $("btn-copyall").addEventListener("click", function(){
+    var s = state();
+    var all = tabOrder.map(function(k){ return "===== " + tabNames[k] + " =====\n" + gens[k](s); }).join("\n\n");
+    copyText(all, "已复制全部接入内容");
+  });
+  $("btn-dl").addEventListener("click", function(){
+    var s = state();
+    var all = "mickvvwai 快速接入包\n生成时间: " + new Date().toLocaleString("zh-CN") + "\n\n" +
+      tabOrder.map(function(k){ return "===== " + tabNames[k] + " =====\n" + gens[k](s); }).join("\n\n");
+    var blob = new Blob([all], {type:"text/plain;charset=utf-8"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "mickvvwai-jieru.txt";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    toast("接入包已下载");
+  });
+
+  $("btn-dlinstaller").addEventListener("click", function(){
+    var blob = new Blob([genInstaller() + "\n"], {type:"text/plain;charset=utf-8"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "install.sh";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+    toast("install.sh 已下载，放任意静态托管后把地址填进表单");
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
