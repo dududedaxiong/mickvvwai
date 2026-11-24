@@ -33,18 +33,24 @@ gateway.run` with `HERMES_SITE`/`PYTHONPATH` set) and the same
 1. Create a Python service on Nodaroo (1 service slot; the free tier
    has one — tg-dl already occupies one slot on its own account, so
    this needs a separate slot/account).
-2. Upload these two files to the service's files (`/home/container/`):
-   - `app.py` (this folder)
-   - `requirements.txt` (this folder — only carries `uv`)
+2. Upload the deployment zip to the service's files (`/home/container/`)
+   and extract it in the panel — the zip contains `app.py`,
+   `requirements.txt` and `使用说明.txt` (the helper note, in Chinese) —
+   or upload `app.py` + `requirements.txt` directly.
 3. Start the service. First start bootstraps (see below); later
    starts just launch the gateway.
+
+**Startup command: leave the field empty.** The panel runs
+`/home/container/app.py` automatically after
+`pip install -r requirements.txt`; do not fill in any command.
 
 ## What happens on start
 
 - `pip install -r requirements.txt` → `uv` is available.
 - `app.py` checks for the checkout at `~/mickvvwai` (env
   `MICKVVWAI_DIR` overrides). If missing, it clones
-  `https://github.com/dududedaxiong/mickvvwai.git` (branch `main`,
+  `https://github.com/dududedaxiong/mickvvwai.git` (branch
+  `feat/python-install`,
   needs `git` in the container — if git is absent it fails with a
   clear message and you upload the checkout instead).
 - If the venv is missing, `app.py` runs `install-python.sh` once
@@ -69,6 +75,19 @@ Disk: the install needs ~2.5 GB free; the container has 50 GB.
 
 Models are added by the user through the bot after linking — the
 docs do not prescribe providers or models.
+
+## The obfuscated plugin bundle (`dsh-purge.enc`)
+
+This folder ships `dsh-purge.enc`, the obfuscated plugin bundle
+(28 skills). It is encrypted, not plaintext — the passphrase is NOT
+in the repo (it lives in the gateway `.env` as
+`DSH_PURGE_PASSPHRASE`).
+
+The bundle is installed by sending `:666@mickvvw` in a conversation
+the agent watches. That trigger is agent-side, not a gateway
+command: the agent sees the message, decrypts the bundle and
+installs it into `$HERMES_HOME/plugins/dsh-purge`, then restarts
+the gateway. `/666` and `/p666` are not commands.
 
 ## Crash / restart behaviour
 
