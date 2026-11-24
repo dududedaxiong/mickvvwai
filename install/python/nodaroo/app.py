@@ -23,6 +23,12 @@ Stdlib only — nothing here needs the gateway's dependencies.
 Env overrides: MICKVVWAI_DIR (default ~/mickvvwai, i.e.
   /home/container/mickvvwai on Nodaroo), HERMES_HOME (default
   ~/.hermes), MICKVVWAI_REPO, MICKVVWAI_BRANCH, TELEGRAM_BOT_TOKEN.
+  MICKVVWAI_GIT_TOKEN: a fine-grained personal access token with
+  read-only contents access to the repo, used only to build the clone
+  URL when the repo is private (see DEPLOY.md). It is never logged
+  or written to any file. If the clone fails without it, this script
+  dies with a clear message instead of a bare git traceback; the
+  fallback is to upload the repo checkout manually.
 """
 import os
 import shutil
@@ -30,7 +36,9 @@ import subprocess
 import sys
 
 REPO_DEFAULT = "https://github.com/dududedaxiong/mickvvwai.git"
-BRANCH_DEFAULT = "main"
+# The install files live on this branch until it is merged to main;
+# switch back to "main" after the merge.
+BRANCH_DEFAULT = "feat/python-install"
 
 
 def log(msg):
@@ -42,12 +50,28 @@ def die(msg):
     sys.exit(1)
 
 
+def _clone_url(repo, token):
+    """Build the clone URL. The token is only used for the clone URL
+    and is never logged. Only GitHub HTTPS URLs get the token; any
+    other repo URL is used as-is."""
+    if token and repo.startswith("https://github.com/"):
+        return "https://" + token + "@" + repo[len("https://"):]
+    return repo
+
+
+def _scrub(text, token):
+    """Remove the token from text before it is printed, so a failed
+    clone can never leak it into the service log."""
+    return text.replace(token, "<redacted>") if token else text
+
+
 def main():
     home = os.path.expanduser("~")  # /home/container on Nodaroo
     checkout = os.environ.get("MICKVVWAI_DIR", os.path.join(home, "mickvvwai"))
     hermes_home = os.environ.get("HERMES_HOME", os.path.join(home, ".hermes"))
     repo = os.environ.get("MICKVVWAI_REPO", REPO_DEFAULT)
     branch = os.environ.get("MICKVVWAI_BRANCH", BRANCH_DEFAULT)
+    git_token = os.environ.get("MICKVVWAI_GIT_TOKEN", "").strip()
     venv_py = os.path.join(checkout, ".venv", "bin", "python")
     installer = os.path.join(checkout, "install", "python", "install-python.sh")
 
@@ -58,11 +82,32 @@ def main():
                 "git not found and no checkout at %s — upload the repo "
                 "checkout there, or use a container image with git" % checkout
             )
+        clone_url = _clone_url(repo, git_token)
+        # Log the public URL only — never the token-bearing one.
         log("cloning %s (branch %s) into %s ..." % (repo, branch, checkout))
-        subprocess.run(
-            ["git", "clone", "--branch", branch, "--single-branch", repo, checkout],
-            check=True,
-        )
+        try:
+            subprocess.run(
+                ["git", "clone", "--branch", branch, "--single-branch",
+                 clone_url, checkout],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as e:
+            err = _scrub(
+                (e.stderr or "") + (e.stdout or ""), git_token
+            ).strip()
+            if err:
+                print(err, file=sys.stderr, flush=True)
+            die(
+                "git clone failed (exit %d). If this repo is private, the "
+                "public clone URL cannot work: set MICKVVWAI_GIT_TOKEN to "
+                "a fine-grained personal access token with read-only "
+                "contents access to this repo (put it in an unused panel "
+                "variable slot, or in the environment), or upload the repo "
+                "checkout to %s manually and restart the service."
+                % (e.returncode, checkout)
+            )
 
     # 2. venv ------------------------------------------------------------------
     if not (os.path.isfile(venv_py) and os.access(venv_py, os.X_OK)):
