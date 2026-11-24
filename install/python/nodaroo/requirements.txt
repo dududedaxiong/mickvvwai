@@ -1,0 +1,8 @@
+# Nodaroo Python service: container-level dependencies.
+#
+# The gateway's own dependencies come from uv.lock via install-python.sh
+# (`uv sync --frozen --extra messaging`) — NOT from pip. This file only
+# provides `uv` itself, so nodaroo/app.py can bootstrap the checkout and
+# venv on first service start. The panel auto-runs
+# `pip install -r requirements.txt` before launching app.py.
+uv

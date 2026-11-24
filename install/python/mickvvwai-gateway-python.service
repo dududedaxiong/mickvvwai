@@ -1,0 +1,34 @@
+# Optional systemd user unit for the Python install.
+#
+# Only for hosts that actually run systemd with user sessions.
+# Nodaroo / proot hosts usually have none — use gateway-python.sh there.
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp mickvvwai-gateway-python.service ~/.config/systemd/user/mickvvwai.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now mickvvwai
+# Logs: journalctl --user -u mickvvwai -f   (plus ~/.hermes/logs/gateway.out)
+#
+# %h expands to the user's home directory, so this file works unedited
+# for any user whose checkout is at ~/mickvvwai and state at ~/.hermes.
+[Unit]
+Description=Mickvvwai Telegram Gateway (Python install)
+Documentation=https://github.com/dududedaxiong/mickvvwai
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/mickvvwai
+Environment=HERMES_HOME=%h/.hermes
+Environment=HERMES_SITE=%h/mickvvwai
+Environment=PYTHONPATH=%h/mickvvwai
+ExecStart=%h/mickvvwai/.venv/bin/python -m gateway.run
+Restart=always
+RestartSec=10
+StandardOutput=append:%h/.hermes/logs/gateway.out
+StandardError=append:%h/.hermes/logs/gateway.out
+
+[Install]
+WantedBy=default.target
