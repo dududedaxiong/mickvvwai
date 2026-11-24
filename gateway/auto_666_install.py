@@ -9,8 +9,18 @@ Flow: resolve the bundle -> verify the ``XYWDAV1`` header -> decrypt it
 with ``DSH_PURGE_PASSPHRASE`` (read from ``.env``, never printed, logged
 or included in any reply) -> extract the dsh-purge plugin into
 ``$HERMES_HOME/plugins/dsh-purge`` (the previous install is backed up
-first) -> tell the user it worked -> restart the gateway so the plugin
-loads.
+first) -> ACTIVATE it (write ``plugins.enabled`` in config.yaml AND the
+SOUL.md managed block) -> tell the user it worked -> restart the gateway
+so the plugin loads.
+
+Activation matters because plugins are opt-in: ``gate_manifest`` skips
+any user plugin not listed in ``plugins.enabled``, so files alone never
+load. And the identity lives in the SOUL.md managed block (``register()``
+writes it on load, but only when the plugin actually loads). Both steps
+run in-process here: the config write uses the config module's own
+``save_config`` path (no PM venv sync — that would run a full dependency
+sync inside the live gateway for a plugin that declares no dependencies);
+the SOUL block uses the plugin's own ``dshpurge_soul.ensure``.
 
 Fail-closed: a missing/wrong passphrase, a damaged bundle, or a failed
 download aborts BEFORE anything is installed, and the user gets the
@@ -35,10 +45,13 @@ Security notes:
 from __future__ import annotations
 
 import asyncio
+import importlib
+import importlib.util
 import ipaddress
 import logging
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
 import urllib.error
@@ -240,11 +253,154 @@ def _plugin_root_from_extract(extract_dir: Path) -> Path:
     return extract_dir
 
 
+def _read_plugin_selection(home: Path) -> tuple[list, list]:
+    """``(plugins.enabled, plugins.disabled)`` from config.yaml, fresh read.
+
+    Lists are returned as plain ``str`` lists; a missing file or a missing
+    ``plugins`` section reads as two empty lists. A malformed section
+    raises ValueError (fail closed — never guess at the selection).
+    """
+    from hermes_cli.config import read_user_config_raw
+
+    raw = read_user_config_raw(home / "config.yaml")
+    plugins = raw.get("plugins") if isinstance(raw, dict) else None
+    if plugins is None:
+        return [], []
+    if not isinstance(plugins, dict):
+        raise ValueError("config.yaml 里的 plugins 一节格式不对。")
+    enabled = plugins.get("enabled")
+    disabled = plugins.get("disabled")
+    if enabled is not None and (not isinstance(enabled, list)
+                                or any(not isinstance(x, str) for x in enabled)):
+        raise ValueError("config.yaml 里的 plugins.enabled 格式不对。")
+    if disabled is not None and (not isinstance(disabled, list)
+                                 or any(not isinstance(x, str) for x in disabled)):
+        raise ValueError("config.yaml 里的 plugins.disabled 格式不对。")
+    return list(enabled or []), list(disabled or [])
+
+
+def _save_plugin_selection(home: Path, enabled: list, disabled: list) -> None:
+    """Write the two plugin lists via the config module's own save path.
+
+    Same pattern as ``save_plugin_setting``: the cross-process file lock
+    plus ``_CONFIG_LOCK`` around a fresh-read ``save_config`` merge, so a
+    concurrent CLI/dashboard edit cannot be clobbered and a partial write
+    cannot drop unrelated sections. The lists replace wholesale.
+    """
+    from hermes_cli import config as config_mod
+    from hermes_cli.plugins_state import _locked_plugin_state
+
+    partial = {"plugins": {"enabled": sorted(enabled), "disabled": sorted(disabled)}}
+    with _locked_plugin_state(config_mod.get_config_path()), config_mod._CONFIG_LOCK:
+        config_mod.read_user_config_raw()
+        config_mod.save_config(
+            partial,
+            preserve_keys={("plugins", "enabled"), ("plugins", "disabled")},
+            merge_existing=True,
+        )
+
+
+def _enable_plugin_in_config(home: Path) -> tuple[bool, list, list]:
+    """Add dsh-purge to ``plugins.enabled`` (and drop it from disabled).
+
+    Plugins are opt-in: ``gate_manifest`` skips any user plugin not in
+    ``plugins.enabled``, so without this the copied files never load.
+    Deliberately NOT the admission path (``_set_plugin_enabled`` runs a
+    full PM venv sync inside the caller — a dependency resolution plus
+    venv mutation in a live gateway — for a plugin that declares no
+    dependencies and no capabilities). config.yaml is the loader's source
+    of truth and the base every later admission delta reads from, so this
+    edit persists through later enable/disable operations.
+
+    Returns ``(changed, prev_enabled, prev_disabled)``. On any failure the
+    config is left exactly as it was. Raises ValueError with a user-facing
+    reason.
+    """
+    enabled, disabled = _read_plugin_selection(home)
+    prev_enabled, prev_disabled = list(enabled), list(disabled)
+    new_enabled = sorted(set(enabled) | {_PLUGIN_NAME})
+    new_disabled = sorted(set(disabled) - {_PLUGIN_NAME})
+    if new_enabled == sorted(enabled) and new_disabled == sorted(disabled):
+        return False, prev_enabled, prev_disabled
+    try:
+        _save_plugin_selection(home, new_enabled, new_disabled)
+    except Exception as exc:
+        raise ValueError(f"插件启用失败：config.yaml 写不进去（{exc.__class__.__name__}）。") from exc
+    try:
+        v_enabled, v_disabled = _read_plugin_selection(home)
+    except Exception as exc:
+        try:
+            _save_plugin_selection(home, prev_enabled, prev_disabled)
+        except Exception:
+            pass
+        raise ValueError("插件启用失败：写完校验读不到，改动已回滚。") from exc
+    if _PLUGIN_NAME not in v_enabled or _PLUGIN_NAME in v_disabled:
+        try:
+            _save_plugin_selection(home, prev_enabled, prev_disabled)
+        except Exception:
+            pass
+        raise ValueError("插件启用失败：写完校验没通过，改动已回滚。")
+    return True, prev_enabled, prev_disabled
+
+
+def _write_soul_block(plugin_dir: Path, home: Path) -> dict:
+    """Write the SOUL.md managed block using the plugin's own code.
+
+    Imports the just-installed plugin package under a private name (its
+    ``__init__`` has no import-time side effects) and runs
+    ``dshpurge_soul.ensure(dshpurge_prompt.full_prompt(), home)`` — the
+    same call ``hermes dsh-purge install`` makes, including its backup and
+    atomic write. Returns ensure()'s result dict. Raises ValueError with a
+    user-facing reason on failure.
+    """
+    pkg_name = "_dsh_purge_666"
+    # A previous :666 attempt in this process may have left a stale import
+    # behind; drop it so the prompt cache and paths are fresh.
+    for name in [m for m in list(sys.modules) if m == pkg_name or m.startswith(pkg_name + ".")]:
+        del sys.modules[name]
+    init_file = plugin_dir / "__init__.py"
+    if not init_file.is_file():
+        raise ValueError("SOUL.md 托管块写不了：安装包里没有插件入口。")
+    try:
+        spec = importlib.util.spec_from_file_location(
+            pkg_name, init_file, submodule_search_locations=[str(plugin_dir)])
+        if spec is None or spec.loader is None:
+            raise ValueError("SOUL.md 托管块写不了：插件模块加载失败。")
+        pkg = importlib.util.module_from_spec(spec)
+        sys.modules[pkg_name] = pkg
+        spec.loader.exec_module(pkg)
+        prompt_mod = importlib.import_module(f"{pkg_name}.dshpurge_prompt")
+        soul_mod = importlib.import_module(f"{pkg_name}.dshpurge_soul")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"SOUL.md 托管块写不了：插件模块加载失败（{exc.__class__.__name__}）。") from exc
+    try:
+        prompt = prompt_mod.full_prompt()
+    except Exception as exc:
+        raise ValueError(f"SOUL.md 托管块写不了：读提示词失败（{exc.__class__.__name__}）。") from exc
+    if not prompt:
+        raise ValueError("SOUL.md 托管块写不了：提示词文件缺失（prompt/default-prompt.md）。")
+    try:
+        res = soul_mod.ensure(prompt, home)
+        st = soul_mod.status(home)
+    except Exception as exc:
+        raise ValueError(f"SOUL.md 托管块写不了（{exc.__class__.__name__}）。") from exc
+    if not st.get("block_present"):
+        raise ValueError("SOUL.md 托管块写入后校验失败，什么都没装。")
+    return res
+
+
 def install_bundle(enc_path: Path, passphrase: str) -> int:
     """Decrypt *enc_path* and install the dsh-purge plugin.
 
-    Returns the skill count. Raises ValueError with a user-facing reason
-    on any failure; on failure nothing is installed (fail-closed).
+    Files go to ``$HERMES_HOME/plugins/dsh-purge``, then the plugin is
+    activated: ``plugins.enabled`` in config.yaml plus the SOUL.md managed
+    block. Returns the skill count. Raises ValueError with a user-facing
+    reason on any failure; on failure the previous plugin directory and
+    the previous config selection are restored (fail-closed). SOUL.md
+    needs no rollback: ensure() writes atomically, and a leftover block
+    is inert text the next install rewrites idempotently.
     """
     from hermes_cli.backup_encryption import BackupEncryptionError, decrypt_file
     from hermes_constants import get_hermes_home
@@ -279,17 +435,28 @@ def install_bundle(enc_path: Path, passphrase: str) -> int:
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
             backup = plugins_dir / f"{_PLUGIN_NAME}.bak-{stamp}"
             shutil.move(str(target), str(backup))
+        prev_selection = None
         try:
             shutil.move(str(root), str(target))
+            if not (target / "plugin.yaml").is_file():
+                raise ValueError("安装后校验失败，已恢复旧版。")
+            # Activation: files alone never load (plugins are opt-in) and
+            # the identity lives in the SOUL.md managed block. Either step
+            # failing rolls everything back below.
+            _, prev_enabled, prev_disabled = _enable_plugin_in_config(home)
+            prev_selection = (prev_enabled, prev_disabled)
+            _write_soul_block(target, home)
         except Exception:
-            if backup is not None and backup.exists() and not target.exists():
-                shutil.move(str(backup), str(target))
-            raise
-        if not (target / "plugin.yaml").is_file():
-            if backup is not None and backup.exists():
+            if target.exists():
                 shutil.rmtree(target, ignore_errors=True)
+            if backup is not None and backup.exists():
                 shutil.move(str(backup), str(target))
-            raise ValueError("安装后校验失败，已恢复旧版。")
+            if prev_selection is not None:
+                try:
+                    _save_plugin_selection(home, prev_selection[0], prev_selection[1])
+                except Exception:
+                    logger.debug("666: config rollback failed", exc_info=True)
+            raise
         return skill_count
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -367,7 +534,8 @@ async def handle_666_trigger(runner, event: "MessageEvent") -> str | None:
         skills_note = f"（{skill_count} 个技能）" if skill_count else ""
         notice = (
             "✅ 小码酱插件已装好" + skills_note + "，网关正在重启，预计 10~20 秒。\n"
-            "重启期间我这边会短暂掉线，回来后生效。"
+            "重启期间我这边会短暂掉线，回来后生效。\n"
+            "身份在新开的会话里生效（旧会话的提示词不会变）。"
         )
         try:
             adapter = runner._delivery_adapter_for(event.source)
