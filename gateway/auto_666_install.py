@@ -429,11 +429,20 @@ def install_bundle(enc_path: Path, passphrase: str) -> int:
             raise ValueError("安装包里没有 plugin.yaml，什么都没装。")
         skill_count = _count_skills(root)
         # Backup the previous install (if any) before touching the live dir.
+        # The backup MUST live outside plugins/: the loader discovers every
+        # top-level dir under plugins/ by manifest name, so a backup kept
+        # there would be discovered as a second "dsh-purge" plugin and
+        # shadow the live install (it sorts after the live dir).
         plugins_dir.mkdir(parents=True, exist_ok=True)
+        # Drop stale backups a previous run left inside plugins/ for the
+        # same reason; the current backup is kept at $HERMES_HOME below.
+        for stale in plugins_dir.glob(f"{_PLUGIN_NAME}.bak-*"):
+            if stale.is_dir():
+                shutil.rmtree(stale, ignore_errors=True)
         backup = None
         if target.exists():
             stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-            backup = plugins_dir / f"{_PLUGIN_NAME}.bak-{stamp}"
+            backup = home / f"{_PLUGIN_NAME}.bak-{stamp}"
             shutil.move(str(target), str(backup))
         prev_selection = None
         try:
