@@ -186,9 +186,35 @@ def find_local_bundle() -> Path | None:
     return None
 
 
-def _count_skills(plugin_root: Path) -> int:
-    """Best-effort skill count: subdirectories holding a ``*.skill`` file."""
+def _has_skill_file(d: Path) -> bool:
+    """True when a directory holds a skill definition (SKILL.md or *.skill)."""
     try:
+        return any(
+            p.is_file() and (p.name == "SKILL.md" or p.suffix == ".skill")
+            for p in d.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _count_skills(plugin_root: Path) -> int:
+    """Best-effort skill count.
+
+    Skills live in ``<plugin_root>/skills/<name>/`` with a SKILL.md (or a
+    ``.skill`` file in older layouts). Count those first; fall back to
+    subdirectories holding a ``*.skill`` file directly under the plugin
+    root, then to all subdirectories.
+    """
+    try:
+        skills_dir = plugin_root / "skills"
+        if skills_dir.is_dir():
+            count = sum(
+                1
+                for child in skills_dir.iterdir()
+                if child.is_dir() and _has_skill_file(child)
+            )
+            if count:
+                return count
         count = 0
         for child in plugin_root.iterdir():
             if not child.is_dir():
