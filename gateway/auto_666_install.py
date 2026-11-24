@@ -1,0 +1,365 @@
+"""Autonomous ``:666`` plugin installation.
+
+Trigger (a plain message, NOT a slash command):
+
+    :666@mickvvw                 -> install from a local dsh-purge.enc bundle
+    :666@mickvvw|<https URL>     -> download the bundle, then install it
+
+Flow: resolve the bundle -> verify the ``XYWDAV1`` header -> decrypt it
+with ``DSH_PURGE_PASSPHRASE`` (read from ``.env``, never printed, logged
+or included in any reply) -> extract the dsh-purge plugin into
+``$HERMES_HOME/plugins/dsh-purge`` (the previous install is backed up
+first) -> tell the user it worked -> restart the gateway so the plugin
+loads.
+
+Fail-closed: a missing/wrong passphrase, a damaged bundle, or a failed
+download aborts BEFORE anything is installed, and the user gets the
+specific reason. Nothing is installed on any failure path.
+
+Security notes:
+
+- The passphrase is never printed, logged, or included in any reply.
+  Only its presence/absence is ever reported ("口令没配" / "口令不对").
+- The bundle URL is not sensitive (the bundle is encrypted), but the
+  full URL — including any query string — is never logged; only the
+  host is logged.
+- Downloads accept ``https`` only, reject credentials in the URL,
+  reject localhost / private-IP targets, and are capped at 5 MB / 30 s.
+  DNS rebinding (a public name resolving to a private address) is NOT
+  defended against here; only run this on gateways whose operator
+  controls who can send the trigger (it is admin/DM-gated).
+- Tar extraction uses ``filter="data"`` so a crafted bundle cannot
+  write outside the plugin directory.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import shutil
+import tarfile
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.event import MessageEvent
+
+logger = logging.getLogger("gateway.run")
+
+_BUNDLE_NAME = "dsh-purge.enc"
+_PLUGIN_NAME = "dsh-purge"
+_PASSPHRASE_ENV = "DSH_PURGE_PASSPHRASE"
+_MAGIC = b"XYWDAV1\x00"
+
+# ``:666@mickvvw`` with an optional ``|<URL>`` (no spaces, no second ``|`` in the URL).
+_TRIGGER_RE = re.compile(r"^:666@mickvvw(?:\|([^\s|]+))?$")
+
+_MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024
+_DOWNLOAD_TIMEOUT_S = 30.0
+
+
+def parse_trigger(text: str) -> str | None:
+    """Parse a ``:666`` trigger.
+
+    Returns the bundle URL (``""`` when none was given), or ``None`` when
+    the text is not a trigger at all. Callers must test ``is not None``.
+    """
+    match = _TRIGGER_RE.match((text or "").strip())
+    if match is None:
+        return None
+    return match.group(1) or ""
+
+
+def _is_private_or_local_host(host: str) -> bool:
+    """True when *host* is localhost or a private/reserved IP literal."""
+    lowered = host.strip().lower().rstrip(".")
+    if lowered in ("localhost",):
+        return True
+    if lowered.endswith(".localhost") or lowered.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(lowered)
+    except ValueError:
+        return False  # a DNS name: no dot check happens in validate_bundle_url
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def validate_bundle_url(url: str) -> str:
+    """Validate a bundle URL. Returns the URL, else raises ValueError."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https":
+        raise ValueError("只接受 https 地址")
+    host = (parsed.hostname or "").strip()
+    if not host or "." not in host:
+        raise ValueError("地址里没有有效的主机名")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("地址里不能带账号密码")
+    if _is_private_or_local_host(host):
+        raise ValueError("不接受本地或内网地址")
+    return url
+
+
+def _url_host_for_log(url: str) -> str:
+    """Host only, for logging — never the full URL (query strings may hold secrets)."""
+    try:
+        return urllib.parse.urlparse(url).hostname or "?"
+    except Exception:
+        return "?"
+
+
+def download_bundle(url: str, dest: Path) -> Path:
+    """Download *url* to *dest* (https only, 5 MB / 30 s cap)."""
+    validate_bundle_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "mickvvwai-gateway/666"})
+    try:
+        with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT_S) as resp:
+            length = resp.headers.get("Content-Length")
+            if length is not None:
+                try:
+                    declared = int(length)
+                except (TypeError, ValueError):
+                    declared = None
+                if declared is not None and declared > _MAX_DOWNLOAD_BYTES:
+                    raise ValueError("包超过 5 MB 上限")
+            total = 0
+            with dest.open("wb") as out:
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > _MAX_DOWNLOAD_BYTES:
+                        raise ValueError("包超过 5 MB 上限")
+                    out.write(chunk)
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"下载失败：HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise ValueError(f"下载失败：{exc.reason}") from exc
+    except TimeoutError as exc:
+        raise ValueError("下载超时（30 秒）") from exc
+    return dest
+
+
+def verify_bundle_header(path: Path) -> None:
+    """Raise ValueError unless *path* starts with the XYWDAV1 magic."""
+    with path.open("rb") as f:
+        head = f.read(len(_MAGIC))
+    if head != _MAGIC:
+        raise ValueError("这个文件不是混淆包（开头不是 XYWDAV1）")
+
+
+def find_local_bundle() -> Path | None:
+    """Look for a local dsh-purge.enc: HERMES_HOME first, then the repo checkout."""
+    from hermes_constants import get_hermes_home
+
+    candidates = []
+    try:
+        candidates.append(get_hermes_home() / _BUNDLE_NAME)
+    except Exception:
+        pass
+    try:
+        from hermes_cli.config import get_project_root
+
+        candidates.append(get_project_root() / "install" / "python" / "nodaroo" / _BUNDLE_NAME)
+    except Exception:
+        pass
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return cand
+        except Exception:
+            continue
+    return None
+
+
+def _count_skills(plugin_root: Path) -> int:
+    """Best-effort skill count: subdirectories holding a ``*.skill`` file."""
+    try:
+        count = 0
+        for child in plugin_root.iterdir():
+            if not child.is_dir():
+                continue
+            try:
+                if any(p.suffix == ".skill" for p in child.iterdir() if p.is_file()):
+                    count += 1
+            except OSError:
+                continue
+        if count:
+            return count
+        # Fallback: subdirectories at all (older layout without .skill files).
+        return sum(1 for c in plugin_root.iterdir() if c.is_dir())
+    except OSError:
+        return 0
+
+
+def _plugin_root_from_extract(extract_dir: Path) -> Path:
+    """The extracted plugin root: a single top-level dir's contents, else the dir itself."""
+    entries = [p for p in extract_dir.iterdir()]
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    return extract_dir
+
+
+def install_bundle(enc_path: Path, passphrase: str) -> int:
+    """Decrypt *enc_path* and install the dsh-purge plugin.
+
+    Returns the skill count. Raises ValueError with a user-facing reason
+    on any failure; on failure nothing is installed (fail-closed).
+    """
+    from hermes_cli.backup_encryption import BackupEncryptionError, decrypt_file
+    from hermes_constants import get_hermes_home
+
+    home = get_hermes_home()
+    plugins_dir = home / "plugins"
+    target = plugins_dir / _PLUGIN_NAME
+    work = Path(tempfile.mkdtemp(prefix="dsh-purge-666-"))
+    try:
+        tar_path = work / "bundle.tar.gz"
+        try:
+            decrypt_file(enc_path, tar_path, passphrase)
+        except BackupEncryptionError as exc:
+            raise ValueError("口令不对或包已损坏，什么都没装。请检查 .env 里的 DSH_PURGE_PASSPHRASE。") from exc
+        if not tarfile.is_tarfile(tar_path):
+            raise ValueError("解密出来的不是安装包，什么都没装。")
+        extract_dir = work / "extracted"
+        extract_dir.mkdir()
+        try:
+            with tarfile.open(tar_path, "r:*") as tf:
+                tf.extractall(path=extract_dir, filter="data")
+        except (tarfile.TarError, OSError) as exc:
+            raise ValueError(f"安装包解不开，什么都没装（{exc.__class__.__name__}）。") from exc
+        root = _plugin_root_from_extract(extract_dir)
+        if not (root / "plugin.yaml").is_file():
+            raise ValueError("安装包里没有 plugin.yaml，什么都没装。")
+        skill_count = _count_skills(root)
+        # Backup the previous install (if any) before touching the live dir.
+        plugins_dir.mkdir(parents=True, exist_ok=True)
+        backup = None
+        if target.exists():
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            backup = plugins_dir / f"{_PLUGIN_NAME}.bak-{stamp}"
+            shutil.move(str(target), str(backup))
+        try:
+            shutil.move(str(root), str(target))
+        except Exception:
+            if backup is not None and backup.exists() and not target.exists():
+                shutil.move(str(backup), str(target))
+            raise
+        if not (target / "plugin.yaml").is_file():
+            if backup is not None and backup.exists():
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.move(str(backup), str(target))
+            raise ValueError("安装后校验失败，已恢复旧版。")
+        return skill_count
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+async def handle_666_trigger(runner, event: "MessageEvent") -> str | None:
+    """Handle a ``:666@mickvvw[|<url>]`` message.
+
+    The caller must have pre-filtered on the ``:666@mickvvw`` prefix.
+    Returns a reply string (success, failure, or usage hint), or ``None``
+    only when the success notice was already sent directly and a restart
+    is underway. Never raises.
+    """
+    try:
+        text = (event.text or "").strip()
+        url = parse_trigger(text)
+        if url is None:
+            # Reached here only when the caller pre-filtered on the
+            # ``:666@mickvvw`` prefix, so the format itself is wrong.
+            return (
+                "❌ 格式不对。用法：\n"
+                ":666@mickvvw —— 用本地混淆包安装\n"
+                ":666@mickvvw|<包地址> —— 从地址下载混淆包再安装"
+            )
+        # Admin + DM gate, same as /pgateway (install + restart is privileged).
+        try:
+            denied = runner._pa_guard(event)
+        except Exception:
+            denied = "只有网关管理员可以在私聊里安装插件。"
+        if denied:
+            return denied
+        logger.info(":666 trigger from chat %s (url=%s)", getattr(event.source, "chat_id", "?"), bool(url))
+        tmpdir = Path(tempfile.mkdtemp(prefix="dsh-purge-666-dl-"))
+        try:
+            if url:
+                try:
+                    logger.info(":666 downloading bundle from host %s", _url_host_for_log(url))
+                    enc_path = download_bundle(url, tmpdir / _BUNDLE_NAME)
+                except ValueError as exc:
+                    return f"❌ {exc}"
+                except Exception as exc:
+                    logger.debug(":666 download failed: %s", exc.__class__.__name__)
+                    return "❌ 下载失败，请检查地址能不能在服务器上打开。"
+                try:
+                    verify_bundle_header(enc_path)
+                except ValueError as exc:
+                    return f"❌ {exc}"
+            else:
+                enc_path = find_local_bundle()
+                if enc_path is None:
+                    return (
+                        "❌ 没找到混淆包：发 :666@mickvvw|<包地址> 带上地址，"
+                        "或把 dsh-purge.enc 放到网关目录下再发 :666@mickvvw。"
+                    )
+                try:
+                    verify_bundle_header(enc_path)
+                except ValueError as exc:
+                    return f"❌ 本地混淆包有问题：{exc}"
+            from hermes_cli.config import get_env_value_prefer_dotenv
+
+            passphrase = get_env_value_prefer_dotenv(_PASSPHRASE_ENV) or ""
+            if not passphrase:
+                return "❌ 没配口令：.env 里没有 DSH_PURGE_PASSPHRASE，装不了。"
+            try:
+                skill_count = await asyncio.to_thread(install_bundle, enc_path, passphrase)
+            except ValueError as exc:
+                return f"❌ {exc}"
+            except Exception as exc:
+                logger.debug(":666 install failed: %s", exc.__class__.__name__, exc_info=True)
+                return "❌ 安装失败，什么都没装。请看网关日志。"
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        # Success: persistent notice first (the restart may land before a
+        # turn reply would), then restart like /pgateway does.
+        skills_note = f"（{skill_count} 个技能）" if skill_count else ""
+        notice = (
+            "✅ 小码酱插件已装好" + skills_note + "，网关正在重启，预计 10~20 秒。\n"
+            "重启期间我这边会短暂掉线，回来后生效。"
+        )
+        try:
+            adapter = runner._delivery_adapter_for(event.source)
+            if adapter is not None:
+                await adapter.send(
+                    str(event.source.chat_id),
+                    notice,
+                    metadata=runner._thread_metadata_for_source(event.source),
+                )
+                await asyncio.sleep(2.0)
+        except Exception as exc:
+            logger.debug(":666 post-install notice failed: %s", exc)
+        try:
+            await runner._handle_restart_command(event)
+        except Exception as exc:
+            logger.debug(":666 restart trigger failed: %s", exc)
+            return notice + "\n⚠️ 重启没触发，请手动发 /pgateway restart。"
+        return None
+    except Exception as exc:  # never let the trigger crash the inbound pipeline
+        logger.debug(":666 trigger failed: %s", exc.__class__.__name__, exc_info=True)
+        return "❌ 安装时出了点问题，什么都没装。"

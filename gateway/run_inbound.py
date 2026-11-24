@@ -1442,6 +1442,20 @@ class GatewayInboundMixin(GatewayPluginInjectionMixin):
         if _paused_notice is not None:
             return _paused_notice
 
+        # :666 自助安装（gateway/auto_666_install.py）：暗门口令触发插件安装，
+        # 口令对就全自动装完重启。不是触发消息时返回 None，继续走 agent。
+        # 放在供应商检查之前：装插件不需要先接模型。
+        try:
+            _t666 = (event.text or "").strip()
+            if _t666.startswith(":666@mickvvw") and not is_internal:
+                from gateway.auto_666_install import handle_666_trigger as _handle_666_trigger
+
+                _r666 = await _handle_666_trigger(self, event)
+                if _r666 is not None:
+                    return _r666
+        except Exception:
+            logger.debug("auto :666 trigger failed", exc_info=True)
+
         # 自然语言添加供应商意图识别
         try:
             _t=(event.text or "").strip()
