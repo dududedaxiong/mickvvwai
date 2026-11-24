@@ -52,8 +52,7 @@ gateway.run` with `HERMES_SITE`/`PYTHONPATH` set) and the same
   `uv.lock`). Restarts skip this and launch immediately.
 - If `TELEGRAM_BOT_TOKEN` came in through a panel variable,
   `app.py` copies it into `~/.hermes/.env` (mode 600) when `.env`
-  lacks the key — never overwriting an existing key. Other provider
-  keys go in `.env` directly.
+  lacks the key — never overwriting an existing key.
 - `app.py` then **execs** the gateway (`os.execvpe`), so the
   Pterodactyl daemon supervises the gateway process itself.
 
@@ -65,9 +64,11 @@ Disk: the install needs ~2.5 GB free; the container has 50 GB.
   slot** (tg-dl's convention: reuse an unrelated slot such as
   `ACCESS_TOKEN`) and `app.py` copies it into `.env` on start — or
   put it in `~/.hermes/.env` (mode 600) directly.
-- Model provider keys: `.env` only (there is no panel slot for them).
 - `MICKVVWAI_DIR`, `HERMES_HOME`, `MICKVVWAI_REPO`,
   `MICKVVWAI_BRANCH`: only if you need non-default paths.
+
+Models are added by the user through the bot after linking — the
+docs do not prescribe providers or models.
 
 ## Crash / restart behaviour
 
@@ -76,7 +77,7 @@ Disk: the install needs ~2.5 GB free; the container has 50 GB.
   are fast.
 - After repeated crashes within 60 seconds the daemon stops
   retrying — read the service log, fix the cause (usually a missing
-  or invalid `TELEGRAM_BOT_TOKEN` or no model provider key), then
+  or invalid `TELEGRAM_BOT_TOKEN`), then
   start the service again manually.
 
 ## One bot token = one running gateway
@@ -95,9 +96,9 @@ token. Stop any other gateway using the same `TELEGRAM_BOT_TOKEN`
 ## Troubleshooting
 
 - Service starts then stops immediately: read the service log. The
-  usual causes are a missing/invalid `TELEGRAM_BOT_TOKEN`, no model
-  provider key, or `git` missing on first start (upload the checkout
-  to `~/mickvvwai` instead).
+  usual causes are a missing/invalid `TELEGRAM_BOT_TOKEN`, or `git`
+  missing on first start (upload the checkout to `~/mickvvwai`
+  instead).
 - `uv` not found during bootstrap: the panel's pip install step did
   not run or failed — check `requirements.txt` is present and the
   pip step succeeded.

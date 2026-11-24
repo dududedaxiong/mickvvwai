@@ -177,7 +177,7 @@ run mkdir -p "$HERMES_HOME/logs" "$HERMES_HOME/plugins" "$HERMES_HOME/sessions"
 if [ ! -e "$HERMES_HOME/.env" ]; then
     log "no $HERMES_HOME/.env yet — create it yourself (mode 600) with at least:"
     log "  TELEGRAM_BOT_TOKEN=<token from @BotFather>"
-    log "  (model provider keys go there too; behaviour goes in config.yaml)"
+    log "  (models are added through the bot after linking)"
 fi
 
 # --- 6. smoke checks (offline; no credentials needed) -------------------------
@@ -204,9 +204,9 @@ cat <<EOF
   HERMES_HOME: $HERMES_HOME
 
 Next steps:
-  1. Put your secrets in $HERMES_HOME/.env (mode 600):
+  1. Put your bot token in $HERMES_HOME/.env (mode 600):
        TELEGRAM_BOT_TOKEN=<token from @BotFather>
-       <your model provider key, e.g. OPENROUTER_API_KEY / provider key>
+     Models are added through the bot after linking.
      Or run the setup wizard:  $VENV/bin/hermes gateway setup
   2. Start the gateway:  $DIR/install/python/gateway-python.sh start
      (or: cd $DIR && HERMES_SITE=$DIR PYTHONPATH=$DIR $VENV/bin/python -m gateway.run)

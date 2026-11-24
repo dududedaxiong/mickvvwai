@@ -55,14 +55,15 @@ in place and re-syncs the venv from `uv.lock`.
 
 ## Configure
 
-The installer writes **no secrets**. Before the first start, put them
-in `~/.hermes/.env` (mode `600`):
+The installer writes **no secrets**. Before the first start, put the
+bot token in `~/.hermes/.env` (mode `600`):
 
 ```bash
 TELEGRAM_BOT_TOKEN=<token from @BotFather>
-# plus your model provider key(s), e.g. OPENROUTER_API_KEY=<key>
-# (behaviour goes in ~/.hermes/config.yaml, not in .env)
 ```
+
+Models are added by the user through the bot after linking — the
+docs do not prescribe providers or models.
 
 Or run the interactive wizard instead:
 
@@ -162,8 +163,7 @@ updates and messages will be missed or duplicated.
 - `ModuleNotFoundError: telegram` at start: the `messaging` extra did
   not install — re-run the installer (it re-syncs with the extra).
 - Gateway starts then exits: read `~/.hermes/logs/gateway.out`;
-  the usual causes are a missing/invalid `TELEGRAM_BOT_TOKEN` or no
-  model provider key.
+  the usual cause is a missing/invalid `TELEGRAM_BOT_TOKEN`.
 - `hermes` entry point re-syncs on first launch: `hermes_bootstrap`
   activates the PM environment on import; the first run may take a
   while and needs network. Later runs reuse the synced venv.

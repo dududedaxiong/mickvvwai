@@ -39,11 +39,15 @@ missed or duplicated.
 
 ## Secrets
 
-Secrets live only in `$HERMES_HOME/.env` (mode `600`):
-`TELEGRAM_BOT_TOKEN` plus model provider key(s). Behaviour goes in
+The only secret the install needs is `TELEGRAM_BOT_TOKEN`, which lives
+in `$HERMES_HOME/.env` (mode `600`). Behaviour goes in
 `$HERMES_HOME/config.yaml`, never in `.env`. No secret is stored in
 this repo or in any install script — never paste `.env` contents
 into chat, issues or logs.
+
+Models are added by the user through the bot after linking — the
+docs do not prescribe providers or models, and no provider or model
+configuration belongs here.
 
 ## :666 / dsh-purge — how the trigger works
 
@@ -86,13 +90,12 @@ Modelled on the tg-dl deployment on the same panel.
   slots**. Put `TELEGRAM_BOT_TOKEN` in an unused slot (tg-dl's
   convention: reuse an unrelated slot such as `ACCESS_TOKEN`);
   `app.py` copies it into `$HERMES_HOME/.env` (mode 600) on start,
-  never overwriting an existing key. Model provider keys go in
-  `.env` directly — there is no panel slot for them.
+  never overwriting an existing key.
 - Crash/restart: a gateway crash exits the service and the daemon
   auto-restarts it (restarts are fast — the venv already exists).
   After repeated crashes within 60 seconds the daemon stops
   retrying: read the service log, fix the cause (usually a missing
-  or invalid `TELEGRAM_BOT_TOKEN` or no model provider key), then
+  or invalid `TELEGRAM_BOT_TOKEN`), then
   start the service manually.
 - Network: the container's public address may not resolve in public
   DNS (tg-dl works around it with the container's egress IP). The
