@@ -2476,14 +2476,14 @@ class TestIsConnectionError:
     """Tests for _is_connection_error detection."""
 
     def test_connection_refused(self):
-        from agent.auxiliary_client import _is_connection_error
+        from agent.auxiliary_client_retry import _is_connection_error
         err = Exception("Connection refused")
         assert _is_connection_error(err) is True
 
 
 
     def test_normal_api_error_not_connection(self):
-        from agent.auxiliary_client import _is_connection_error
+        from agent.auxiliary_client_retry import _is_connection_error
         err = Exception("Bad Request: invalid model")
         err.status_code = 400
         assert _is_connection_error(err) is False

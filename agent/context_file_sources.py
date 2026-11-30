@@ -60,19 +60,22 @@ def _loaded_status(content: str, rendered_len: int, max_chars: int, user_authore
 def list_context_file_sources(
     cwd: Optional[str] = None, context_length: Optional[int] = None, allow_install_tree_fallback: bool = False,
     home_override: Path | None = None, skip_soul: bool = False,
+    sensitive_path_extra: tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     """One dict per context file Xinyuan considered, in the builder's priority order.
 
     Same signature semantics as ``build_context_files_prompt`` (``cwd=None`` → launch dir, install-tree guard
     unless *allow_install_tree_fallback*). Keys: ``label``, ``path``, ``chars``, ``est_tokens``, ``loaded``
     and ``status`` ∈ loaded / truncated / flagged / shadowed / blocked / empty / unreadable / suppressed.
+    ``sensitive_path_extra=None`` reads ``compression.sensitive_path_extra`` from config, like the prompt
+    build — the manifest and the prompt share the same filtered walk.
     """
     cwd_path = Path(cwd if cwd is not None else os.getcwd()).resolve()
     max_chars = _pb._get_context_file_max_chars(context_length)
     suppressed = _pb._project_context_suppressed(cwd, cwd_path, allow_install_tree_fallback)
     sources: list[dict[str, Any]] = []
     winner: Optional[str] = None
-    for kind, label, path, content in _pb.discover_context_files(cwd_path):
+    for kind, label, path, content in _pb.discover_context_files(cwd_path, sensitive_path_extra):
         if not content:
             status = _empty_status(path)
         elif suppressed:

@@ -54,18 +54,18 @@ class TestCounterRoundTripsBindSessionState:
         db.create_session("s1", source="cli")
 
         first = _compressor(db, "s1")
-        # Two compactions that failed to clear the threshold — judged on the
+        # Three compactions that failed to clear the threshold — judged on the
         # provider's real prompt counts, exactly as conversation_loop drives it.
-        for _ in range(2):
+        for _ in range(3):
             first._verify_compaction_cleared_threshold = True
             first.update_from_response({"prompt_tokens": first.threshold_tokens + 1})
-        assert first._ineffective_compression_count == 2
+        assert first._ineffective_compression_count == 3
         assert first.should_compress(10**9) is False
 
         # Process restart: a brand-new compressor binds the same session.
         second = _compressor(db, "s1")
         assert second.compression_count == 0  # the #54923 precondition
-        assert second._ineffective_compression_count == 2
+        assert second._ineffective_compression_count == 3
         assert second.should_compress(10**9) is False, (
             "a fresh compressor on a resumed session must inherit the "
             "tripped anti-thrash guard instead of re-compacting"

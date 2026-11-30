@@ -106,19 +106,24 @@ class TestGenerateSummaryTruncationGuard:
         with patch(
             "agent.context_compressor.call_llm",
             return_value=_mock_response("partial summary that got cut o", "length"),
-        ):
+        ) as mock_call:
             result = c.compress(msgs, current_tokens=999999, force=True)
 
         assert result == msgs
         assert c._last_summary_truncated_failure is True
         assert c._last_compress_aborted is True
         assert c._last_summary_fallback_used is False
+        # Item ⑤: one halved-input retry happened before the abort.
+        assert mock_call.call_count == 2
+        assert c._summary_input_scale == 2
         # The partial text must never be stored for iterative updates.
         assert c._previous_summary is None or "cut o" not in (c._previous_summary or "")
 
     def test_length_stop_falls_back_to_main_model_once(self):
         """With a distinct aux summary model, a length stop retries once on
-        the main model (which may have a larger output budget) and succeeds."""
+        the main model (which may have a larger output budget) and succeeds.
+        Item ⑤: the aux lane first retries once on halved input, so the
+        sequence is aux-length → halved-aux-length → main-model success."""
         with patch("agent.context_compressor.get_model_context_length", return_value=100000):
             c = ContextCompressor(
                 model="main-model",
@@ -129,11 +134,11 @@ class TestGenerateSummaryTruncationGuard:
         ok = _mock_response("full summary via main model", "stop")
         with patch(
             "agent.context_compressor.call_llm",
-            side_effect=[truncated, ok],
+            side_effect=[truncated, truncated, ok],
         ) as mock_call:
             result = c._generate_summary(_msgs(2))
 
-        assert mock_call.call_count == 2
+        assert mock_call.call_count == 3
         assert result is not None
         assert "full summary via main model" in result
         assert c._last_summary_truncated_failure is False
@@ -141,7 +146,8 @@ class TestGenerateSummaryTruncationGuard:
     def test_repeated_truncation_escalates_cooldown_across_turns(self):
         """#69637: a later turn (e.g. an async delegation completion arriving after the cooldown lapsed)
         must not re-arm a fresh flat 30s attempt. Consecutive length-stopped summaries walk the durable
-        60s -> 300s -> 900s ladder, one LLM call per turn, and the transcript is preserved every time."""
+        60s -> 300s -> 900s ladder, two LLM calls per turn (initial + one halved-input retry, item ⑤),
+        and the transcript is preserved every time."""
         with patch("agent.context_compressor.get_model_context_length", return_value=100000):
             c = ContextCompressor(model="test", quiet_mode=True, protect_first_n=2, protect_last_n=2)
         clock = [1000.0]
@@ -156,8 +162,15 @@ class TestGenerateSummaryTruncationGuard:
                 cooldown = c._summary_failure_cooldown_until - clock[0]
                 recorded.append(round(cooldown))
                 clock[0] += cooldown + 1  # the next turn arrives right after the cooldown lapses
-        assert recorded == [60, 300, 900, 900]
-        assert call.call_count == 4
+        # Ladder is (60, 180, 300, 900): the 180s tier was added by the
+        # folding/retry item so the second consecutive failure pauses 180s,
+        # not 300s (see test_compression_folding.py).
+        assert recorded == [60, 180, 300, 900]
+        assert call.call_count == 8
+        # Item ⑤: the halving scale is cumulative on the instance — one
+        # doubling per length stop, so a chronically oversized window keeps
+        # shrinking (2 → 4 → 8 → 16) until a single record survives.
+        assert c._summary_input_scale == 16
         # Truncation keeps its own streak: the timeout ladder (which arms the deterministic stall
         # fallback via _prior_timeout_failures) is untouched.
         assert c._consecutive_timeout_failures == 0
