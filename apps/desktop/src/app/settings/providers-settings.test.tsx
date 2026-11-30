@@ -49,7 +49,11 @@ const { $activeGatewayProfile, $profiles } = await import('@/store/profile')
 const { $localModelsEnabled } = await import('@/store/local-models-flag')
 
 function render(ui: Parameters<typeof renderBase>[0]) {
-  return renderBase(<I18nProvider configClient={null} initialLocale="en">{ui}</I18nProvider>)
+  return renderBase(
+    <I18nProvider configClient={null} initialLocale="en">
+      {ui}
+    </I18nProvider>
+  )
 }
 
 function provider(id: string, loggedIn: boolean, patch: Partial<OAuthProvider> = {}): OAuthProvider {

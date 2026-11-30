@@ -571,7 +571,8 @@ export const zhOverrides = {
       restartCounts: '恢复尝试次数',
       appRestarts: count => `桌面 ${count} 次`,
       gatewayRestarts: count => `网关 ${count} 次`,
-      networkNote: '守护程序仅在本机运行。恢复时可能重启桌面程序及其本机网关，消息平台会短暂重新连接；不会更改 Telegram 配对或审批设置。',
+      networkNote:
+        '守护程序仅在本机运行。恢复时可能重启桌面程序及其本机网关，消息平台会短暂重新连接；不会更改 Telegram 配对或审批设置。',
       refresh: '刷新',
       unavailable: '无法读取守护状态。',
       unsupported: {
@@ -1497,7 +1498,8 @@ export const zhOverrides = {
       telegramRetentionDescription: '超过此天数后删除解压文件夹（1–3650 天）。',
       telegramStorageNote:
         '可写时使用安装目录旁的 Mickvvw 专属目录；否则回退到应用 userData。默认关闭清理；原件和安装相关目录文件不会自动删除。',
-      telegramArchiveSupportNote: '安全支持 ZIP、TAR、GZ、BZ2 和 XZ 解压。隐藏文件及含隐藏路径的条目会跳过且不会发送；无法安全检查的压缩格式仅保留本地原件。',
+      telegramArchiveSupportNote:
+        '安全支持 ZIP、TAR、GZ、BZ2 和 XZ 解压。隐藏文件及含隐藏路径的条目会跳过且不会发送；无法安全检查的压缩格式仅保留本地原件。',
       telegramFilesSave: '保存设置',
       telegramFilesSaving: '正在保存…',
       telegramFilesSaved: 'Telegram 文件设置已保存。',

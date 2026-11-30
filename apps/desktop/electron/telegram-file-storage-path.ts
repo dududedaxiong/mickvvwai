@@ -20,11 +20,13 @@ interface ResolveTelegramFileStorageRootOptions {
 
 function canWriteDirectory(directory: string): boolean {
   let probe: string | null = null
+
   try {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     probe = path.join(directory, `.telegram-files-write-test-${process.pid}-${Date.now()}`)
     fs.writeFileSync(probe, '', { flag: 'wx', mode: 0o600 })
     fs.unlinkSync(probe)
+
     return true
   } catch {
     if (probe) {
@@ -34,6 +36,7 @@ function canWriteDirectory(directory: string): boolean {
         // Ignore a failed cleanup probe; the candidate is treated as unwritable.
       }
     }
+
     return false
   }
 }
@@ -90,6 +93,7 @@ export function resolveTelegramFileStorageRoot({
   }
 
   const userDataRoot = path.join(appUserDataPath, 'telegram_files')
+
   if (canWrite(userDataRoot)) {
     return { root: userDataRoot, location: 'user-data' }
   }

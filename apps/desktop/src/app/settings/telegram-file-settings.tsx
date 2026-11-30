@@ -6,8 +6,8 @@ import { Input } from '@/components/ui/input'
 import { getHermesConfigRecord, saveHermesConfig } from '@/hermes'
 import { useI18n } from '@/i18n'
 import { Archive, Loader2 } from '@/lib/icons'
-import { $settingsRequestProfile } from '@/store/settings-scope'
 import { notify, readableError } from '@/store/notifications'
+import { $settingsRequestProfile } from '@/store/settings-scope'
 import type { HermesConfigRecord } from '@/types/hermes'
 
 import { ListRow, SectionHeading, SettingsContent, ToggleRow } from './primitives'
@@ -35,7 +35,9 @@ export function TelegramFileSettings() {
 
     void getHermesConfigRecord(scopeProfile)
       .then(config => {
-        if (cancelled) return
+        if (cancelled) {
+          return
+        }
         const telegram = asRecord(config.telegram)
         const fileHandling = asRecord(telegram.file_handling)
         const days = Number(fileHandling.cleanup_after_days)
@@ -44,10 +46,14 @@ export function TelegramFileSettings() {
         setCleanupAfterDays(Number.isFinite(days) ? Math.max(1, Math.min(3650, Math.trunc(days))) : 30)
       })
       .catch(err => {
-        if (!cancelled) setError(readableError(err, copy.failedLoad).message)
+        if (!cancelled) {
+          setError(readableError(err, copy.failedLoad).message)
+        }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+        }
       })
 
     return () => {
@@ -56,12 +62,15 @@ export function TelegramFileSettings() {
   }, [scopeProfile])
 
   const save = async () => {
-    if (!record) return
+    if (!record) {
+      return
+    }
     setSaving(true)
     setError('')
     const telegram = asRecord(record.telegram)
     const current = asRecord(telegram.file_handling)
     const days = Math.max(1, Math.min(3650, Math.trunc(cleanupAfterDays) || 30))
+
     const next: HermesConfigRecord = {
       ...record,
       telegram: {
@@ -76,7 +85,10 @@ export function TelegramFileSettings() {
 
     try {
       const result = await saveHermesConfig(next, scopeProfile)
-      if (!result.ok) throw new Error(copy.telegramFilesSaveFailed)
+
+      if (!result.ok) {
+        throw new Error(copy.telegramFilesSaveFailed)
+      }
       setRecord(next)
       setCleanupAfterDays(days)
       notify({ kind: 'info', message: copy.telegramFilesSaved })

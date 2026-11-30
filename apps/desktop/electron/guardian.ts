@@ -90,8 +90,13 @@ function processStartTime(pid: number): string | null {
     const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
     const end = raw.lastIndexOf(')')
 
-    if (end < 0) {return null}
-    const fields = raw.slice(end + 2).trim().split(/\s+/)
+    if (end < 0) {
+      return null
+    }
+    const fields = raw
+      .slice(end + 2)
+      .trim()
+      .split(/\s+/)
 
     return fields.length > 19 ? fields[19] : null
   } catch {
@@ -100,7 +105,9 @@ function processStartTime(pid: number): string | null {
 }
 
 function processIdentityAlive(pid: unknown, startTime: unknown): boolean {
-  if (!Number.isInteger(pid) || Number(pid) <= 0 || startTime == null) {return false}
+  if (!Number.isInteger(pid) || Number(pid) <= 0 || startTime == null) {
+    return false
+  }
 
   return processStartTime(Number(pid)) === String(startTime)
 }
@@ -128,13 +135,19 @@ function resolveBundledRuntime(resourcesPath: string): BundledRuntime | null {
   const manifest = readJson(path.join(payloadRoot, 'manifest.json'))
   const runtime = manifest?.runtime
 
-  if (!runtime || typeof runtime !== 'object') {return null}
+  if (!runtime || typeof runtime !== 'object') {
+    return null
+  }
   const required = ['storePython', 'repoDir', 'sitePackages', 'toolsDir']
 
-  if (required.some(key => typeof runtime[key] !== 'string')) {return null}
+  if (required.some(key => typeof runtime[key] !== 'string')) {
+    return null
+  }
   const hermesRelative = runtime.commands?.hermes
 
-  if (typeof hermesRelative !== 'string') {return null}
+  if (typeof hermesRelative !== 'string') {
+    return null
+  }
 
   const resolved = {
     pythonPath: path.join(payloadRoot, runtime.storePython),
@@ -145,7 +158,9 @@ function resolveBundledRuntime(resourcesPath: string): BundledRuntime | null {
     toolsDir: path.join(payloadRoot, runtime.toolsDir)
   }
 
-  if (Object.values(resolved).some(value => !fs.existsSync(value))) {return null}
+  if (Object.values(resolved).some(value => !fs.existsSync(value))) {
+    return null
+  }
 
   return resolved
 }
@@ -192,12 +207,16 @@ function safeEnvironment(options: GuardianOptions, runtime: BundledRuntime): Rec
   }
 
   for (const key of ['LANG', 'LC_ALL', 'TZ'] as const) {
-    if (inherited[key]) {env[key] = inherited[key] as string}
+    if (inherited[key]) {
+      env[key] = inherited[key] as string
+    }
   }
 
   const libraryPath = inherited.LD_LIBRARY_PATH ?? process.env.LD_LIBRARY_PATH
 
-  if (libraryPath) {env.LD_LIBRARY_PATH = libraryPath}
+  if (libraryPath) {
+    env.LD_LIBRARY_PATH = libraryPath
+  }
 
   return env
 }
@@ -226,17 +245,16 @@ function defaultStatus(reason: GuardianStatus['reason'], enabled = true): Guardi
 }
 
 export function createGuardianManager(options: GuardianOptions) {
-  const runtime = options.platform === 'linux' && options.packaged
-    ? resolveBundledRuntime(options.resourcesPath)
-    : null
+  const runtime = options.platform === 'linux' && options.packaged ? resolveBundledRuntime(options.resourcesPath) : null
 
-  const reason: GuardianStatus['reason'] = options.platform !== 'linux'
-    ? 'unsupported_platform'
-    : !options.packaged
-      ? 'unpackaged'
-      : !runtime
-        ? 'bundled_runtime_unavailable'
-        : null
+  const reason: GuardianStatus['reason'] =
+    options.platform !== 'linux'
+      ? 'unsupported_platform'
+      : !options.packaged
+        ? 'unpackaged'
+        : !runtime
+          ? 'bundled_runtime_unavailable'
+          : null
 
   const supported = reason === null && runtime !== null
   const guardDir = path.join(options.userDataPath, 'guardian')
@@ -244,7 +262,8 @@ export function createGuardianManager(options: GuardianOptions) {
   const statusPath = path.join(guardDir, 'status.json')
   const lockPath = path.join(guardDir, 'supervisor.lock')
   const userStopPath = path.join(guardDir, 'user-stop')
-  const configHome = options.environment?.XDG_CONFIG_HOME || process.env.XDG_CONFIG_HOME || path.join(options.home, '.config')
+  const configHome =
+    options.environment?.XDG_CONFIG_HOME || process.env.XDG_CONFIG_HOME || path.join(options.home, '.config')
   const autostartPath = path.join(configHome, 'autostart', 'mickvvw-guardian.desktop')
   const diagnosticsPath = path.join(guardDir, 'diagnostics.jsonl')
   let managerError: string | null = null
@@ -267,11 +286,10 @@ export function createGuardianManager(options: GuardianOptions) {
         fs.writeFileSync(diagnosticsPath, '', { encoding: 'utf8', mode: 0o600 })
       }
 
-      fs.appendFileSync(
-        diagnosticsPath,
-        `${JSON.stringify({ at: new Date().toISOString(), event, ...details })}\n`,
-        { encoding: 'utf8', mode: 0o600 }
-      )
+      fs.appendFileSync(diagnosticsPath, `${JSON.stringify({ at: new Date().toISOString(), event, ...details })}\n`, {
+        encoding: 'utf8',
+        mode: 0o600
+      })
       fs.chmodSync(diagnosticsPath, 0o600)
     } catch {
       // Diagnostics must never prevent the desktop app or supervisor from running.
@@ -294,7 +312,9 @@ export function createGuardianManager(options: GuardianOptions) {
     const status = readJson(statusPath)
 
     if (
-      !status || status.version !== GUARDIAN_VERSION || status.supervisorRunning !== true ||
+      !status ||
+      status.version !== GUARDIAN_VERSION ||
+      status.supervisorRunning !== true ||
       !processIdentityAlive(status.supervisorPid, status.supervisorStartTime)
     ) {
       return false
@@ -306,7 +326,9 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   function scheduleSupervisorRestart(reason: string): void {
-    if (!supported || stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || supervisorRestartTimer) {return}
+    if (!supported || stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || supervisorRestartTimer) {
+      return
+    }
 
     const attempt = supervisorRestartAttempt + 1
     const delayMs = SUPERVISOR_RESTART_DELAYS_MS[Math.min(attempt - 1, SUPERVISOR_RESTART_DELAYS_MS.length - 1)]
@@ -315,13 +337,17 @@ export function createGuardianManager(options: GuardianOptions) {
     supervisorRestartTimer = setTimeout(() => {
       supervisorRestartTimer = null
 
-      if (!stoppingForUser && readEnabled() && !fs.existsSync(userStopPath)) {spawnSupervisor()}
+      if (!stoppingForUser && readEnabled() && !fs.existsSync(userStopPath)) {
+        spawnSupervisor()
+      }
     }, delayMs)
     supervisorRestartTimer.unref()
   }
 
   function buildConfig(enabled: boolean): StoredConfig | null {
-    if (!runtime) {return null}
+    if (!runtime) {
+      return null
+    }
     const profile = options.profile && options.profile !== 'default' ? options.profile : null
     const gatewayHome = profileHome(options.hermesHome, profile)
     const env = safeEnvironment(options, runtime)
@@ -356,7 +382,9 @@ export function createGuardianManager(options: GuardianOptions) {
   function writeConfig(enabled: boolean): boolean {
     const config = buildConfig(enabled)
 
-    if (!config) {return false}
+    if (!config) {
+      return false
+    }
     atomicWrite(configPath, `${JSON.stringify(config, null, 2)}\n`, 0o600)
 
     return true
@@ -372,7 +400,11 @@ export function createGuardianManager(options: GuardianOptions) {
 
   function installAutostart(): boolean {
     const existing = (() => {
-      try { return fs.readFileSync(autostartPath, 'utf8') } catch { return null }
+      try {
+        return fs.readFileSync(autostartPath, 'utf8')
+      } catch {
+        return null
+      }
     })()
 
     if (existing !== null && !existing.includes(AUTOSTART_MARKER)) {
@@ -389,7 +421,9 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   function removeAutostart(): void {
-    if (!autostartOwned()) {return}
+    if (!autostartOwned()) {
+      return
+    }
 
     try {
       fs.unlinkSync(autostartPath)
@@ -401,7 +435,9 @@ export function createGuardianManager(options: GuardianOptions) {
   function terminateSupervisor(): void {
     const status = readJson(statusPath)
 
-    if (!status || !processIdentityAlive(status.supervisorPid, status.supervisorStartTime)) {return}
+    if (!status || !processIdentityAlive(status.supervisorPid, status.supervisorStartTime)) {
+      return
+    }
 
     try {
       process.kill(Number(status.supervisorPid), 'SIGTERM')
@@ -411,7 +447,9 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   function stopForUser(): void {
-    if (!supported) {return}
+    if (!supported) {
+      return
+    }
     stoppingForUser = true
     clearSupervisorTimers()
 
@@ -425,13 +463,19 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   function spawnSupervisor(): boolean {
-    if (!runtime) {return false}
+    if (!runtime) {
+      return false
+    }
     const status = readJson(statusPath)
 
     if (status && processIdentityAlive(status.supervisorPid, status.supervisorStartTime)) {
       const heartbeatTime = Date.parse(String(status.heartbeatAt || ''))
 
-      if (Number.isFinite(heartbeatTime) && Date.now() - heartbeatTime <= HEARTBEAT_FRESH_MS && status.version === GUARDIAN_VERSION) {
+      if (
+        Number.isFinite(heartbeatTime) &&
+        Date.now() - heartbeatTime <= HEARTBEAT_FRESH_MS &&
+        status.version === GUARDIAN_VERSION
+      ) {
         return true
       }
 
@@ -449,18 +493,24 @@ export function createGuardianManager(options: GuardianOptions) {
 
       const libraryPath = options.environment?.LD_LIBRARY_PATH ?? process.env.LD_LIBRARY_PATH
 
-      if (libraryPath) {env.LD_LIBRARY_PATH = libraryPath}
+      if (libraryPath) {
+        env.LD_LIBRARY_PATH = libraryPath
+      }
 
       for (const key of GUI_ENV_KEYS) {
         const value = options.environment?.[key] ?? process.env[key]
 
-        if (value) {env[key] = value}
+        if (value) {
+          env[key] = value
+        }
       }
 
       for (const key of ['LANG', 'LC_ALL', 'TZ'] as const) {
         const value = options.environment?.[key] ?? process.env[key]
 
-        if (value) {env[key] = value}
+        if (value) {
+          env[key] = value
+        }
       }
 
       const child = spawn(runtime.pythonPath, [runtime.helperPath, configPath], {
@@ -475,7 +525,9 @@ export function createGuardianManager(options: GuardianOptions) {
         supervisorStartupTimer = setTimeout(() => {
           supervisorStartupTimer = null
 
-          if (stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || hasFreshSupervisorHeartbeat()) {return}
+          if (stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || hasFreshSupervisorHeartbeat()) {
+            return
+          }
 
           managerError = 'supervisor_startup_timeout'
           writeDiagnostic('supervisor_startup_timeout', { pid: child.pid ?? null })
@@ -512,7 +564,9 @@ export function createGuardianManager(options: GuardianOptions) {
           supervisorStartupTimer = null
         }
 
-        if (stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || hasFreshSupervisorHeartbeat()) {return}
+        if (stoppingForUser || !readEnabled() || fs.existsSync(userStopPath) || hasFreshSupervisorHeartbeat()) {
+          return
+        }
 
         managerError = 'supervisor_exited_before_ready'
         writeDiagnostic('supervisor_exit_before_ready', { pid: child.pid ?? null, exitCode: code, signal })
@@ -537,7 +591,9 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   function getStatus(): GuardianStatus {
-    if (!supported || !runtime) {return defaultStatus(reason)}
+    if (!supported || !runtime) {
+      return defaultStatus(reason)
+    }
     const config = readJson(configPath)
     const enabled = typeof config?.enabled === 'boolean' ? config.enabled : true
     const raw = readJson(statusPath)
@@ -555,12 +611,18 @@ export function createGuardianManager(options: GuardianOptions) {
 
       supervisorRestartAttempt = 0
 
-      if (managerError?.startsWith('supervisor_')) {managerError = null}
+      if (managerError?.startsWith('supervisor_')) {
+        managerError = null
+      }
     }
 
-    const gatewayState = supervisorAlive && heartbeatFresh && typeof raw?.gatewayState === 'string' && [
-      'running', 'starting', 'recovering', 'stopped_by_user', 'unavailable', 'not_managed'
-    ].includes(raw.gatewayState) ? raw.gatewayState as GuardianStatus['gatewayState'] : 'unknown'
+    const gatewayState =
+      supervisorAlive &&
+      heartbeatFresh &&
+      typeof raw?.gatewayState === 'string' &&
+      ['running', 'starting', 'recovering', 'stopped_by_user', 'unavailable', 'not_managed'].includes(raw.gatewayState)
+        ? (raw.gatewayState as GuardianStatus['gatewayState'])
+        : 'unknown'
 
     return {
       supported: true,
@@ -573,7 +635,8 @@ export function createGuardianManager(options: GuardianOptions) {
       appRunning,
       appPid: appRunning && Number.isInteger(raw?.appPid) ? Number(raw?.appPid) : null,
       gatewayState,
-      gatewayPid: supervisorAlive && heartbeatFresh && Number.isInteger(raw?.gatewayPid) ? Number(raw?.gatewayPid) : null,
+      gatewayPid:
+        supervisorAlive && heartbeatFresh && Number.isInteger(raw?.gatewayPid) ? Number(raw?.gatewayPid) : null,
       appRestartCount: Number.isInteger(raw?.appRestartCount) ? Number(raw?.appRestartCount) : 0,
       gatewayRestartCount: Number.isInteger(raw?.gatewayRestartCount) ? Number(raw?.gatewayRestartCount) : 0,
       lastError: managerError || (typeof raw?.lastError === 'string' ? raw.lastError : null)
@@ -581,7 +644,9 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   async function initialize(): Promise<GuardianStatus> {
-    if (!supported) {return getStatus()}
+    if (!supported) {
+      return getStatus()
+    }
     clearSupervisorTimers()
 
     try {
@@ -592,7 +657,9 @@ export function createGuardianManager(options: GuardianOptions) {
 
     const enabled = readEnabled()
 
-    if (!writeConfig(enabled)) {return getStatus()}
+    if (!writeConfig(enabled)) {
+      return getStatus()
+    }
 
     if (enabled) {
       installAutostart()
@@ -609,10 +676,14 @@ export function createGuardianManager(options: GuardianOptions) {
   }
 
   async function setEnabled(enabled: boolean): Promise<GuardianStatus> {
-    if (!supported) {return getStatus()}
+    if (!supported) {
+      return getStatus()
+    }
     managerError = null
 
-    if (!writeConfig(enabled)) {return getStatus()}
+    if (!writeConfig(enabled)) {
+      return getStatus()
+    }
     clearSupervisorTimers()
 
     if (enabled) {

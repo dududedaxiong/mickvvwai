@@ -1455,7 +1455,9 @@ const telegramFileStorageRoot = resolveTelegramFileStorageRoot({
 if (telegramFileStorageRoot.root) {
   process.env.HERMES_TELEGRAM_FILES_ROOT = telegramFileStorageRoot.root
   process.env.HERMES_TELEGRAM_FILES_INSTALL_DIR =
-    telegramFileStorageRoot.location === 'install-sidecar' || telegramFileStorageRoot.location === 'install-directory' ? '1' : '0'
+    telegramFileStorageRoot.location === 'install-sidecar' || telegramFileStorageRoot.location === 'install-directory'
+      ? '1'
+      : '0'
 } else {
   delete process.env.HERMES_TELEGRAM_FILES_ROOT
   delete process.env.HERMES_TELEGRAM_FILES_INSTALL_DIR
@@ -19347,13 +19349,20 @@ app.whenReady().then(() => {
   desktopControlServer = createDesktopControlServer({
     hermesHome: HERMES_HOME,
     onRestartRequested: async () => {
-      if (isQuittingForHandoff || updateInFlight || backendShutdown.hasStarted() || (await readLiveUpdateMarker(HERMES_HOME))) {
+      if (
+        isQuittingForHandoff ||
+        updateInFlight ||
+        backendShutdown.hasStarted() ||
+        (await readLiveUpdateMarker(HERMES_HOME))
+      ) {
         return { ok: false, reason: 'busy' }
       }
 
       const work = mergeActiveWork([...activeWorkByWebContents.values(), lastActiveWorkSeen])
 
-      if (work.count > 0) {return { ok: false, reason: 'active_work' }}
+      if (work.count > 0) {
+        return { ok: false, reason: 'active_work' }
+      }
       isQuittingForHandoff = true
 
       try {
@@ -19375,9 +19384,14 @@ app.whenReady().then(() => {
       })
     }
   })
-  void desktopControlServer.start()
+  void desktopControlServer
+    .start()
     .then(({ port }) => rememberLog(`[desktop-control] local restart endpoint ready on 127.0.0.1:${port}`))
-    .catch(error => rememberLog(`[desktop-control] local restart endpoint unavailable: ${error instanceof Error ? error.message : String(error)}`))
+    .catch(error =>
+      rememberLog(
+        `[desktop-control] local restart endpoint unavailable: ${error instanceof Error ? error.message : String(error)}`
+      )
+    )
   // Post-update relaunch detection (App Installer arm): when the previous
   // version wrote the one-shot pending-relaunch marker before quitting into
   // an OS package swap, consume it here — the renderer toasts "Hermes

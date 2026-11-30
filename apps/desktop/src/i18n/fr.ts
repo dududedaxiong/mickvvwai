@@ -1743,7 +1743,8 @@ export const frOverrides = {
       unavailableDesc: "Le pont IPC du desktop n'expose pas les paramètres du gateway.",
       title: 'Connexion au gateway',
       telegramFilesTitle: 'Fichiers Telegram',
-      telegramFilesDescription: 'Envoyez et recevez des fichiers avec le bot Telegram. Les originaux reçus sont classés par type et les archives sont extraites dans un dossier séparé.',
+      telegramFilesDescription:
+        'Envoyez et recevez des fichiers avec le bot Telegram. Les originaux reçus sont classés par type et les archives sont extraites dans un dossier séparé.',
       telegramCleanupLabel: 'Nettoyer automatiquement les fichiers extraits',
       telegramCleanupDescription:
         'Seuls les dossiers extraits expirés des données de l’app sont nettoyés. Les originaux et les fichiers d’installation/voisins ne sont jamais supprimés automatiquement.',
@@ -1751,7 +1752,8 @@ export const frOverrides = {
       telegramRetentionDescription: 'Supprimer les dossiers extraits après ce nombre de jours (1–3650).',
       telegramStorageNote:
         'Si l’installation est accessible en écriture, les fichiers vont dans un dossier Mickvvw voisin ; sinon, dans les données de l’app. Le nettoyage est désactivé par défaut.',
-      telegramArchiveSupportNote: 'ZIP, TAR, GZ, BZ2 et XZ sont extraits en toute sécurité. Les fichiers cachés et les entrées dans des chemins cachés sont ignorés et jamais partagés ; les archives impossibles à inspecter en toute sécurité restent uniquement en local.',
+      telegramArchiveSupportNote:
+        'ZIP, TAR, GZ, BZ2 et XZ sont extraits en toute sécurité. Les fichiers cachés et les entrées dans des chemins cachés sont ignorés et jamais partagés ; les archives impossibles à inspecter en toute sécurité restent uniquement en local.',
       telegramFilesSave: 'Enregistrer les paramètres',
       telegramFilesSaving: 'Enregistrement…',
       telegramFilesSaved: 'Paramètres des fichiers Telegram enregistrés.',
@@ -2319,7 +2321,8 @@ export const frOverrides = {
     providers: {
       connectAccount: 'Connecter un compte',
       haveApiKey: 'Vous avez une clé API ?',
-      intro: 'Choisissez une option de connexion parmi les fournisseurs de modèles disponibles, ou utilisez une clé API.',
+      intro:
+        'Choisissez une option de connexion parmi les fournisseurs de modèles disponibles, ou utilisez une clé API.',
       connected: 'Connecté',
       collapse: 'Réduire',
       connectAnother: 'Connecter un autre fournisseur',
@@ -4536,7 +4539,7 @@ export const frOverrides = {
     rejectedBody: "La connexion n'a pas abouti.",
     supersededBody: 'Un code de connexion plus récent a remplacé celui-ci.',
     timedOutHeading: 'Délai de connexion dépassé',
-    timedOutBody: "Le code de connexion a expiré. Recommencez si nécessaire.",
+    timedOutBody: 'Le code de connexion a expiré. Recommencez si nécessaire.',
     retiredBody:
       'Cette autorisation de service a expiré ou a déjà été utilisée. Elle pourra être configurée à nouveau au prochain démarrage.',
     errorBody: "La connexion n'a pas abouti ; relancez-la.",
@@ -4565,7 +4568,7 @@ export const frOverrides = {
       serverError:
         'Le service Nous a rencontré un problème. Réessayez dans un instant ou connectez un autre fournisseur.',
       powRequired:
-        "Le service a demandé une preuve de travail non prise en charge par cet agent. Configurez un autre fournisseur ou réessayez plus tard.",
+        'Le service a demandé une preuve de travail non prise en charge par cet agent. Configurez un autre fournisseur ou réessayez plus tard.',
       locked:
         'Une connexion est requise pour cette session. Connectez le compte nécessaire ou choisissez un autre fournisseur.',
       generic:
@@ -4875,7 +4878,8 @@ export const frOverrides = {
       askRestart: 'Demander à Mickvvw de redémarrer le serveur',
       lookingRestart: taskId => `Mickvvw recherche un serveur d'aperçu à redémarrer (${taskId})`,
       restartingTitle: "Redémarrage du serveur d'aperçu",
-      restartingMessage: "Mickvvw travaille en arrière-plan. Surveillez la console d'aperçu pour suivre la progression.",
+      restartingMessage:
+        "Mickvvw travaille en arrière-plan. Surveillez la console d'aperçu pour suivre la progression.",
       startRestartFailed: message => `Impossible de démarrer le redémarrage du serveur : ${message}`,
       restartFailed: 'Échec du redémarrage du serveur',
       hideConsole: "Masquer la console d'aperçu",

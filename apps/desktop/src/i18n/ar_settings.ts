@@ -611,7 +611,8 @@ export const arSettings = {
       unavailableDesc: 'جسر IPC في سطح المكتب لا يوفّر إعدادات البوابة.',
       title: 'اتصال البوابة',
       telegramFilesTitle: 'ملفات Telegram',
-      telegramFilesDescription: 'أرسل واستقبل الملفات مع روبوت Telegram. تُحفظ الملفات الأصلية حسب النوع، وتُفك الأرشيفات في مجلد منفصل.',
+      telegramFilesDescription:
+        'أرسل واستقبل الملفات مع روبوت Telegram. تُحفظ الملفات الأصلية حسب النوع، وتُفك الأرشيفات في مجلد منفصل.',
       telegramCleanupLabel: 'تنظيف الملفات المستخرجة تلقائياً',
       telegramCleanupDescription:
         'يُحذف تلقائياً فقط المحتوى المستخرج المنتهي في بيانات التطبيق؛ لا تُحذف الملفات الأصلية أو ملفات مجلد التثبيت تلقائياً.',
@@ -619,7 +620,8 @@ export const arSettings = {
       telegramRetentionDescription: 'حذف مجلدات الاستخراج بعد هذا العدد من الأيام (1–3650).',
       telegramStorageNote:
         'تُحفظ الملفات في مجلد Mickvvw بجوار التثبيت إن كان قابلاً للكتابة، وإلا ففي بيانات التطبيق. التنظيف معطّل افتراضياً.',
-      telegramArchiveSupportNote: 'يتم فك ZIP وTAR وGZ وBZ2 وXZ بأمان. تُستبعد الملفات المخفية والمسارات التي تحتوي على مجلدات مخفية ولا تُشارك. تبقى الأرشيفات الأخرى التي لا يمكن فحصها بأمان محلياً فقط.',
+      telegramArchiveSupportNote:
+        'يتم فك ZIP وTAR وGZ وBZ2 وXZ بأمان. تُستبعد الملفات المخفية والمسارات التي تحتوي على مجلدات مخفية ولا تُشارك. تبقى الأرشيفات الأخرى التي لا يمكن فحصها بأمان محلياً فقط.',
       telegramFilesSave: 'حفظ الإعدادات',
       telegramFilesSaving: 'جارٍ الحفظ…',
       telegramFilesSaved: 'تم حفظ إعدادات ملفات Telegram.',

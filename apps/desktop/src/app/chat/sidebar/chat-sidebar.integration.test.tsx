@@ -123,9 +123,11 @@ describe('ChatSidebar navigation activity', () => {
 
   it('places Telegram, cloud backup, and model access directly beneath scheduled jobs', () => {
     const { container } = renderSidebar('/', 'chat')
+
     const order = Array.from(container.querySelectorAll<HTMLElement>('[data-tour^="sidebar-nav-"]')).map(row =>
       row.getAttribute('data-tour')
     )
+
     const cronIndex = order.indexOf('sidebar-nav-cron')
 
     expect(order.slice(cronIndex, cronIndex + 4)).toEqual([

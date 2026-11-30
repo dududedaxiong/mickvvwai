@@ -44,7 +44,9 @@ function sendJson(response: ServerResponse, status: number, payload: Record<stri
 }
 
 function isLoopbackAddress(address: string | undefined): boolean {
-  if (!address) {return false}
+  if (!address) {
+    return false
+  }
   const normalized = address.toLowerCase().replace(/^::ffff:/, '')
 
   return normalized === '127.0.0.1' || normalized === '::1'
@@ -53,7 +55,9 @@ function isLoopbackAddress(address: string | undefined): boolean {
 function authorizationMatches(request: IncomingMessage, token: string): boolean {
   const value = request.headers.authorization
 
-  if (typeof value !== 'string') {return false}
+  if (typeof value !== 'string') {
+    return false
+  }
   const actual = Buffer.from(value)
   const expected = Buffer.from(`Bearer ${token}`)
 
@@ -149,11 +153,15 @@ export function createDesktopControlServer(options: DesktopControlServerOptions)
   return {
     descriptorPath,
     async start(): Promise<DesktopControlDescriptor> {
-      if (server && descriptor) {return descriptor}
+      if (server && descriptor) {
+        return descriptor
+      }
       fs.mkdirSync(path.dirname(descriptorPath), { recursive: true, mode: 0o700 })
       const token = (options.makeToken ?? (() => crypto.randomBytes(TOKEN_BYTES).toString('hex')))()
 
-      if (!/^[a-f0-9]{64}$/i.test(token)) {throw new Error('Desktop control token must be 32 random bytes in hex form')}
+      if (!/^[a-f0-9]{64}$/i.test(token)) {
+        throw new Error('Desktop control token must be 32 random bytes in hex form')
+      }
 
       const nextServer = http.createServer((request, response) => {
         void handler(request, response)
@@ -194,7 +202,9 @@ export function createDesktopControlServer(options: DesktopControlServerOptions)
       return nextDescriptor
     },
     async close(): Promise<void> {
-      if (closing) {return closing}
+      if (closing) {
+        return closing
+      }
       const ownedDescriptor = descriptor
       const ownedServer = server
       descriptor = null
@@ -208,7 +218,9 @@ export function createDesktopControlServer(options: DesktopControlServerOptions)
           try {
             const current = JSON.parse(fs.readFileSync(descriptorPath, 'utf8')) as Partial<DesktopControlDescriptor>
 
-            if (current.token === ownedDescriptor.token) {fs.unlinkSync(descriptorPath)}
+            if (current.token === ownedDescriptor.token) {
+              fs.unlinkSync(descriptorPath)
+            }
           } catch {
             // A stale descriptor is harmless and must not block application shutdown.
           }

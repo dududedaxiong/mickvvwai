@@ -18,19 +18,22 @@ function tempHome(): string {
 
 function post(port: number, token?: string, route = '/v1/restart'): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
-    const request = http.request({
-      host: '127.0.0.1',
-      port,
-      method: 'POST',
-      path: route,
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    }, response => {
-      const chunks: Buffer[] = []
-      response.on('data', chunk => chunks.push(Buffer.from(chunk)))
-      response.on('end', () => {
-        resolve({ status: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
-      })
-    })
+    const request = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: 'POST',
+        path: route,
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      },
+      response => {
+        const chunks: Buffer[] = []
+        response.on('data', chunk => chunks.push(Buffer.from(chunk)))
+        response.on('end', () => {
+          resolve({ status: response.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
+        })
+      }
+    )
 
     request.on('error', reject)
     request.end()
@@ -38,7 +41,9 @@ function post(port: number, token?: string, route = '/v1/restart'): Promise<{ st
 }
 
 afterEach(() => {
-  for (const directory of tempDirs.splice(0)) {fs.rmSync(directory, { recursive: true, force: true })}
+  for (const directory of tempDirs.splice(0)) {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 describe('Desktop control server', () => {

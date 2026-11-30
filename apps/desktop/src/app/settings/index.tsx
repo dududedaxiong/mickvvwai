@@ -16,8 +16,8 @@ import {
   Download,
   Globe,
   Info,
-  KeyRound,
   Keyboard,
+  KeyRound,
   RefreshCw,
   Search,
   ShieldLock,
@@ -54,7 +54,6 @@ import { GuardianSettings } from './guardian-settings'
 import { KeybindSettings } from './keybind-settings'
 import { movedSettingsTabRedirect } from './moved-tabs'
 import { NotificationsSettings } from './notifications-settings'
-import { PROVIDER_VIEWS, ProvidersSettings, type ProviderView } from './providers-settings'
 import {
   PAGE_SCOPED_PARAMS,
   PLUGINS_NAV_ICON,
@@ -63,6 +62,7 @@ import {
   usePluginSettingsRoute
 } from './plugin-settings'
 import { SettingsBreadcrumbContext } from './primitives'
+import { PROVIDER_VIEWS, ProvidersSettings, type ProviderView } from './providers-settings'
 import { SessionsSettings } from './sessions-settings'
 import { SettingsSubpageHeader } from './subpage-navigation'
 import { resolveSettingsSubpage, settingsSubpageIcon, settingsSubpages } from './subpages'
@@ -431,18 +431,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged }: Set
             }
           : group
       }),
-    [
-      activeView,
-      billingView,
-      canViewPlans,
-      locale,
-      plugins,
-      subpage,
-      t,
-      setActiveView,
-      openSettingsPage,
-      openSubView
-    ]
+    [activeView, billingView, canViewPlans, locale, plugins, subpage, t, setActiveView, openSettingsPage, openSubView]
   )
 
   const activeGroup = navGroups.find(group => group.active)

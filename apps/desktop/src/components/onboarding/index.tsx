@@ -27,11 +27,11 @@ import {
   DEFAULT_MANUAL_ONBOARDING_REASON,
   DEFAULT_ONBOARDING_REASON,
   dismissFirstRunOnboarding,
-  saveOnboardingApiKey,
-  setOnboardingMode,
   type OnboardingContext,
   peekPendingProviderOAuth,
   refreshOnboarding,
+  saveOnboardingApiKey,
+  setOnboardingMode,
   startManualOnboarding,
   startProviderOAuth
 } from '@/store/onboarding'
@@ -42,13 +42,7 @@ import { FreeTierSetupNotice } from './free-tier-setup-notice'
 import { DecodedLabel } from './glyph'
 import { ProviderRow, sortProviders } from './providers'
 
-export {
-  KeyProviderRow,
-  LocalModelsProviderRow,
-  ProviderRow,
-  providerTitle,
-  sortProviders
-} from './providers'
+export { KeyProviderRow, LocalModelsProviderRow, ProviderRow, providerTitle, sortProviders } from './providers'
 
 import { $gateway, activeGatewayConnectionId } from '@/store/gateway'
 import { captureOnboardingScope, requestOnboardingGateway } from '@/store/onboarding-scope'
@@ -564,9 +558,7 @@ function Header() {
   return (
     <div className="bg-(--ui-chat-bubble-background) px-5 pt-5 pb-1">
       <h2 className="text-[0.9375rem] font-semibold tracking-tight">{t.settings.providers.connectAccount}</h2>
-      <p className="mt-1 max-w-xl text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">
-        {t.settings.providers.intro}
-      </p>
+      <p className="mt-1 max-w-xl text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">{t.settings.providers.intro}</p>
     </div>
   )
 }
@@ -580,7 +572,13 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
   if (onboarding.mode === 'apikey') {
     return (
       <div className="grid gap-3">
-        <Button className="-mt-1 self-start font-medium" onClick={() => setOnboardingMode('oauth')} size="xs" type="button" variant="text">
+        <Button
+          className="-mt-1 self-start font-medium"
+          onClick={() => setOnboardingMode('oauth')}
+          size="xs"
+          type="button"
+          variant="text"
+        >
           <ChevronLeft className="size-3" />
           {t.common.back}
         </Button>
@@ -602,7 +600,11 @@ export function Picker({ ctx }: { ctx: OnboardingContext }) {
       <p className="text-sm leading-6 text-muted-foreground">{t.settings.providers.intro}</p>
       <div className="grid max-h-[42dvh] gap-2 overflow-y-auto p-1">
         {providers.map(provider => (
-          <ProviderRow key={provider.id} onSelect={provider => void startProviderOAuth(provider, ctx)} provider={provider} />
+          <ProviderRow
+            key={provider.id}
+            onSelect={provider => void startProviderOAuth(provider, ctx)}
+            provider={provider}
+          />
         ))}
       </div>
       <div className="flex items-center justify-between gap-3">

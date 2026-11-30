@@ -6,15 +6,25 @@ type ReadinessInput = Pick<GuardianStatus, 'supported' | 'enabled' | 'supervisor
 
 /** Only report active when both the per-user supervisor and its heartbeat are healthy. */
 export function guardianReadiness(status: ReadinessInput | null, loading: boolean): GuardianReadiness {
-  if (loading) {return 'checking'}
+  if (loading) {
+    return 'checking'
+  }
 
-  if (!status?.supported) {return 'unavailable'}
+  if (!status?.supported) {
+    return 'unavailable'
+  }
 
-  if (!status.enabled) {return 'inactive'}
+  if (!status.enabled) {
+    return 'inactive'
+  }
 
-  if (!status.supervisorRunning) {return 'notRunning'}
+  if (!status.supervisorRunning) {
+    return 'notRunning'
+  }
 
-  if (!status.heartbeatFresh) {return 'heartbeatStale'}
+  if (!status.heartbeatFresh) {
+    return 'heartbeatStale'
+  }
 
   return 'active'
 }

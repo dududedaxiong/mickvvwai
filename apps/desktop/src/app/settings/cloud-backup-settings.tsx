@@ -1,13 +1,6 @@
 import { useStore } from '@nanostores/react'
 import { useState } from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { useI18n } from '@/i18n'
-import { Cloud, RefreshCw } from '@/lib/icons'
-import { confirm } from '@/store/confirm'
-import { $settingsScopeProfile } from '@/store/settings-scope'
-
 import {
   createWebDAVBackup,
   listWebDAVBackups,
@@ -16,18 +9,29 @@ import {
   type WebDAVBackupFile,
   type WebDAVConnection
 } from '@/api/cloud-backup'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useI18n } from '@/i18n'
+import { Cloud, RefreshCw } from '@/lib/icons'
+import { confirm } from '@/store/confirm'
+import { $settingsScopeProfile } from '@/store/settings-scope'
+
 import { getCloudBackupCopy } from './cloud-backup-copy'
 import { SettingsContent, SettingsSection } from './primitives'
 
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
   const units = ['KB', 'MB', 'GB', 'TB']
   let value = bytes / 1024
   let unit = 0
+
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024
     unit += 1
   }
+
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
 }
 
@@ -57,6 +61,7 @@ export function CloudBackupSettings() {
     setBusy(key)
     setMessage('')
     setError('')
+
     try {
       await action()
     } catch (caught) {
@@ -74,8 +79,10 @@ export function CloudBackupSettings() {
   const restore = async (file: WebDAVBackupFile) => {
     if (passphrase.length < 12) {
       setError(copy.required)
+
       return
     }
+
     const approved = await confirm({
       title: copy.restoreTitle,
       description: copy.restoreConfirm,
@@ -84,7 +91,10 @@ export function CloudBackupSettings() {
       cancelLabel: copy.cancel,
       destructive: true
     })
-    if (!approved) return
+
+    if (!approved) {
+      return
+    }
 
     await run(file.filename, async () => {
       await restoreWebDAVBackup(connection, passphrase, file.filename, profile)
@@ -200,9 +210,10 @@ export function CloudBackupSettings() {
             <div className="divide-y divide-border/70 rounded-lg border border-border/70">
               {files.map(file => {
                 const parsedDate = file.modified ? new Date(file.modified) : null
-                const modified = parsedDate && !Number.isNaN(parsedDate.getTime())
-                  ? parsedDate.toLocaleString(locale)
-                  : file.modified
+
+                const modified =
+                  parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toLocaleString(locale) : file.modified
+
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" key={file.filename}>
                     <div className="min-w-0">

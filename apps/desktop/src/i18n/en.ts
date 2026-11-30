@@ -765,7 +765,8 @@ export const en: Translations = {
     },
     guardian: {
       title: 'One-click Guardian',
-      blurb: 'A per-user watchdog checks Mickvvw every 15 seconds and can recover the desktop app and its locally managed gateway.',
+      blurb:
+        'A per-user watchdog checks Mickvvw every 15 seconds and can recover the desktop app and its locally managed gateway.',
       switchTitle: 'Enable Guardian',
       switchDescription: 'Run the watchdog in the background and start Mickvvw automatically when you sign in.',
       turnOn: 'Turn on',
@@ -799,13 +800,15 @@ export const en: Translations = {
       restartCounts: 'Recovery attempts',
       appRestarts: count => `Desktop ${count}`,
       gatewayRestarts: count => `Gateway ${count}`,
-      networkNote: 'Guardian runs locally. Recovery may restart the desktop app and its local gateway, which can briefly reconnect messaging platforms; Telegram pairing and approval settings are not changed.',
+      networkNote:
+        'Guardian runs locally. Recovery may restart the desktop app and its local gateway, which can briefly reconnect messaging platforms; Telegram pairing and approval settings are not changed.',
       refresh: 'Refresh',
       unavailable: 'Guardian status is unavailable.',
       unsupported: {
         unsupported_platform: 'Guardian is currently supported only on Linux.',
         unpackaged: 'Guardian is available in packaged builds, not development sessions.',
-        bundled_runtime_unavailable: 'The bundled agent runtime is missing. Rebuild the bundled Mickvvw app to enable Guardian.'
+        bundled_runtime_unavailable:
+          'The bundled agent runtime is missing. Rebuild the bundled Mickvvw app to enable Guardian.'
       },
       errors: {
         autostart_path_conflict: 'A different application already owns the Guardian autostart file.',
@@ -1444,7 +1447,8 @@ export const en: Translations = {
         'Connection settings can only be changed from the Mickvvw Desktop app on the computer running it.',
       title: 'Gateway Connection',
       telegramFilesTitle: 'Telegram files',
-      telegramFilesDescription: 'Receive and send file attachments with the Telegram bot. Incoming originals are stored by type, and archives are extracted into a separate folder.',
+      telegramFilesDescription:
+        'Receive and send file attachments with the Telegram bot. Incoming originals are stored by type, and archives are extracted into a separate folder.',
       telegramCleanupLabel: 'Automatically clean up extracted files',
       telegramCleanupDescription:
         'Only expired extracted folders in app userData are cleaned. Originals and install/sidecar files are never auto-deleted.',
@@ -1452,7 +1456,8 @@ export const en: Translations = {
       telegramRetentionDescription: 'Remove extracted archive folders after this many days (1–3650).',
       telegramStorageNote:
         'Writable installs use a Mickvvw-specific sibling folder; otherwise files go to app userData. Cleanup is off by default.',
-      telegramArchiveSupportNote: 'ZIP, TAR, GZ, BZ2 and XZ archives are safely extracted. Hidden files and entries in hidden paths are skipped and never shared; archive formats that cannot be safely inspected stay local only.',
+      telegramArchiveSupportNote:
+        'ZIP, TAR, GZ, BZ2 and XZ archives are safely extracted. Hidden files and entries in hidden paths are skipped and never shared; archive formats that cannot be safely inspected stay local only.',
       telegramFilesSave: 'Save settings',
       telegramFilesSaving: 'Saving…',
       telegramFilesSaved: 'Telegram file settings saved.',
@@ -4160,7 +4165,7 @@ export const en: Translations = {
         "Mickvvw couldn't reach the Nous service. Check your internet connection, then tap Try again. Or connect another provider for now.",
       serverError: 'The Nous service had a hiccup. Tap Try again in a moment, or connect another provider for now.',
       powRequired:
-        "The service requested a proof-of-work challenge that this agent does not support. Configure another provider or retry later.",
+        'The service requested a proof-of-work challenge that this agent does not support. Configure another provider or retry later.',
       locked: 'Sign-in is required for this session. Connect the required account or choose another provider.',
       generic:
         "Mickvvw couldn't set up free access without signing in. Signing in is free, or connect another provider.",

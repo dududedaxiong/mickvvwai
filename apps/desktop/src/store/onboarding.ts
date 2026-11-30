@@ -137,6 +137,7 @@ function readCachedSkipped(): boolean {
 
   try {
     const cached = window.localStorage.getItem(SKIP_CACHE_KEY)
+
     // Fresh installs land in the app first; the user can add a model later
     // from Settings or the model picker. An explicit "show setup" value is
     // reserved for tests and future opt-in flows.

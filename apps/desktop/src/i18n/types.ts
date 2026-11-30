@@ -663,7 +663,10 @@ export interface Translations extends NoticeTranslations {
       refresh: string
       unavailable: string
       unsupported: Record<'unsupported_platform' | 'unpackaged' | 'bundled_runtime_unavailable', string>
-      errors: Record<'autostart_path_conflict' | 'autostart_remove_failed' | 'supervisor_start_failed' | 'genericError', string>
+      errors: Record<
+        'autostart_path_conflict' | 'autostart_remove_failed' | 'supervisor_start_failed' | 'genericError',
+        string
+      >
     }
     plugins: {
       title: string

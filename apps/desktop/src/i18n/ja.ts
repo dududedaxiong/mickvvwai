@@ -1096,7 +1096,8 @@ export const jaOverrides = {
       unavailableDesc: 'デスクトップ IPC ブリッジはゲートウェイ設定を公開していません。',
       title: 'ゲートウェイ接続',
       telegramFilesTitle: 'Telegram ファイル',
-      telegramFilesDescription: 'Telegram ボットとファイルを送受信します。受信した原本は種類ごとに保存され、アーカイブは別のフォルダーに展開されます。',
+      telegramFilesDescription:
+        'Telegram ボットとファイルを送受信します。受信した原本は種類ごとに保存され、アーカイブは別のフォルダーに展開されます。',
       telegramCleanupLabel: '展開済みファイルを自動で整理',
       telegramCleanupDescription:
         '自動整理の対象はアプリデータ内の期限切れ展開フォルダーだけです。受信した原本とインストール関連フォルダーのファイルは自動削除されません。',
@@ -1104,7 +1105,8 @@ export const jaOverrides = {
       telegramRetentionDescription: '指定日数後に展開フォルダーを削除します（1～3650日）。',
       telegramStorageNote:
         '書き込み可能ならインストール先の隣にあるMickvvw専用フォルダーへ保存し、不可ならアプリデータへ保存します。自動整理は初期状態で無効です。',
-      telegramArchiveSupportNote: 'ZIP、TAR、GZ、BZ2、XZ を安全に展開します。隠しファイルと隠しパス内の項目はスキップして共有しません。安全に検査できない形式のアーカイブはローカルにのみ保存します。',
+      telegramArchiveSupportNote:
+        'ZIP、TAR、GZ、BZ2、XZ を安全に展開します。隠しファイルと隠しパス内の項目はスキップして共有しません。安全に検査できない形式のアーカイブはローカルにのみ保存します。',
       telegramFilesSave: '設定を保存',
       telegramFilesSaving: '保存中…',
       telegramFilesSaved: 'Telegram ファイル設定を保存しました。',
@@ -2885,7 +2887,8 @@ export const jaOverrides = {
     done: '完了',
     applyingBody:
       'Mickvvw アップデーターが独自のウィンドウで引き継ぎ、完了後に自動的に Mickvvw を再度開きます。更新中はご自分で Mickvvw を開き直さないでください。',
-    applyingBodyBackend: 'リモートバックエンドが更新を適用して再起動します。復帰すると Mickvvw が自動的に再接続します。',
+    applyingBodyBackend:
+      'リモートバックエンドが更新を適用して再起動します。復帰すると Mickvvw が自動的に再接続します。',
     applyingClose: 'このウィンドウは更新中に閉じ、その後 Mickvvw が自動的に再度開きます。',
     errorTitle: '更新が完了しませんでした',
     errorBody: 'ご安心ください。何も失われていません。今すぐ再試行できます。',
@@ -3519,7 +3522,8 @@ export const jaOverrides = {
         },
         invalid_response: {
           title: 'AI サービスが読み取れない応答を返しました',
-          body: provider => `${provider} は Mickvvw が読み取れない内容を返しました。しばらくしてから再試行してください。`
+          body: provider =>
+            `${provider} は Mickvvw が読み取れない内容を返しました。しばらくしてから再試行してください。`
         },
         empty_response: {
           title: 'AI サービスが空の応答を返しました',

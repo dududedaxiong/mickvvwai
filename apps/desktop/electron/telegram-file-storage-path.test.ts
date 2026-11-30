@@ -9,6 +9,7 @@ import { resolveTelegramFileStorageRoot } from './telegram-file-storage-path'
 
 function withTempRoot(run: (root: string) => void) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-file-storage-'))
+
   try {
     run(root)
   } finally {
@@ -57,6 +58,7 @@ test('AppImage stores files beside the image, not in its mounted resources direc
 test('read-only install locations fall back to app userData', () => {
   withTempRoot(root => {
     const userDataRoot = path.join(root, 'user-data', 'telegram_files')
+
     const selected = resolveTelegramFileStorageRoot({
       packaged: true,
       platform: 'linux',
@@ -74,6 +76,7 @@ test('read-only install locations fall back to app userData', () => {
 test('development builds use app userData instead of the source tree', () => {
   withTempRoot(root => {
     const userDataRoot = path.join(root, 'user-data', 'telegram_files')
+
     const selected = resolveTelegramFileStorageRoot({
       packaged: false,
       platform: 'linux',

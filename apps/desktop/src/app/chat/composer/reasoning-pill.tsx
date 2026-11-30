@@ -48,31 +48,39 @@ export function ReasoningPill({ disabled, model }: { disabled: boolean; model: C
   // Localize the compact pill as well as the menu; a clamped pick still shows
   // both the chosen level and the level sent on this route.
   const clamp = reasoningEffortClamp(effort, reasoningEffortWire)
+
   const localizeEffort = (value: string): string => {
     switch (value.toLowerCase()) {
       case 'none':
         return copy.none
+
       case 'minimal':
         return copy.minimal
+
       case 'low':
         return copy.low
+
       case 'medium':
         return copy.medium
+
       case 'high':
         return copy.high
+
       case 'xhigh':
         return copy.xhigh
+
       case 'max':
         return copy.max
+
       case 'ultra':
         return copy.ultra
+
       default:
         return reasoningEffortLabel(value)
     }
   }
-  const label = clamp
-    ? `${localizeEffort(clamp.effort)}→${localizeEffort(clamp.wire)}`
-    : localizeEffort(effort)
+
+  const label = clamp ? `${localizeEffort(clamp.effort)}→${localizeEffort(clamp.wire)}` : localizeEffort(effort)
 
   // Until the session reports its own effort, the profile default is a guess
   // about to be replaced (#79807). Show the model pill's quiet loader instead.

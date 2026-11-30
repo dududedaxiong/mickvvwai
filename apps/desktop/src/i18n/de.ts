@@ -1740,7 +1740,8 @@ export const deOverrides = {
       unavailableDesc: 'Die Desktop-IPC-Brücke stellt keine Gateway-Einstellungen bereit.',
       title: 'Gateway-Verbindung',
       telegramFilesTitle: 'Telegram-Dateien',
-      telegramFilesDescription: 'Sende und empfange Dateien mit dem Telegram-Bot. Empfangene Originale werden nach Typ gespeichert; Archive werden in einen separaten Ordner entpackt.',
+      telegramFilesDescription:
+        'Sende und empfange Dateien mit dem Telegram-Bot. Empfangene Originale werden nach Typ gespeichert; Archive werden in einen separaten Ordner entpackt.',
       telegramCleanupLabel: 'Entpackte Dateien automatisch bereinigen',
       telegramCleanupDescription:
         'Nur abgelaufene entpackte Ordner in den App-Daten werden bereinigt. Originale und Dateien im Installations-/Nebenordner werden nie automatisch gelöscht.',
@@ -1748,7 +1749,8 @@ export const deOverrides = {
       telegramRetentionDescription: 'Entpackordner nach dieser Anzahl von Tagen entfernen (1–3650).',
       telegramStorageNote:
         'Bei Schreibzugriff werden Dateien in einem Mickvvw-Ordner neben der Installation gespeichert, sonst in den App-Daten. Bereinigung ist standardmäßig aus.',
-      telegramArchiveSupportNote: 'ZIP, TAR, GZ, BZ2 und XZ werden sicher entpackt. Versteckte Dateien und Einträge in versteckten Pfaden werden übersprungen und nie geteilt; nicht sicher prüfbare Archive bleiben nur lokal.',
+      telegramArchiveSupportNote:
+        'ZIP, TAR, GZ, BZ2 und XZ werden sicher entpackt. Versteckte Dateien und Einträge in versteckten Pfaden werden übersprungen und nie geteilt; nicht sicher prüfbare Archive bleiben nur lokal.',
       telegramFilesSave: 'Einstellungen speichern',
       telegramFilesSaving: 'Wird gespeichert…',
       telegramFilesSaved: 'Telegram-Dateieinstellungen gespeichert.',
@@ -2315,7 +2317,8 @@ export const deOverrides = {
     providers: {
       connectAccount: 'Ein Konto verbinden',
       haveApiKey: 'Haben Sie stattdessen einen API-Key?',
-      intro: 'Wählen Sie eine Anmeldemethode eines verfügbaren Modellanbieters oder verbinden Sie sich mit einem API-Key.',
+      intro:
+        'Wählen Sie eine Anmeldemethode eines verfügbaren Modellanbieters oder verbinden Sie sich mit einem API-Key.',
       connected: 'Verbunden',
       collapse: 'Einklappen',
       connectAnother: 'Weiteren Provider verbinden',

@@ -11,19 +11,26 @@ import { ListRow, Pill, SettingsContent, SettingsSection } from './primitives'
 
 function gatewayLabel(status: GuardianStatus, copy: Translations['settings']['guardian']): string {
   switch (status.gatewayState) {
-    case 'running': return copy.gatewayRunning
+    case 'running':
+      return copy.gatewayRunning
 
-    case 'starting': return copy.gatewayStarting
+    case 'starting':
+      return copy.gatewayStarting
 
-    case 'recovering': return copy.gatewayRecovering
+    case 'recovering':
+      return copy.gatewayRecovering
 
-    case 'stopped_by_user': return copy.gatewayStoppedByUser
+    case 'stopped_by_user':
+      return copy.gatewayStoppedByUser
 
-    case 'unavailable': return copy.gatewayUnavailable
+    case 'unavailable':
+      return copy.gatewayUnavailable
 
-    case 'not_managed': return copy.gatewayNotManaged
+    case 'not_managed':
+      return copy.gatewayNotManaged
 
-    default: return copy.unknown
+    default:
+      return copy.unknown
   }
 }
 
@@ -42,11 +49,17 @@ export function GuardianSettings() {
       try {
         const next = await window.hermesDesktop.guardian.getStatus()
 
-        if (active) {setStatus(next)}
+        if (active) {
+          setStatus(next)
+        }
       } catch {
-        if (active) {setStatus(null)}
+        if (active) {
+          setStatus(null)
+        }
       } finally {
-        if (active) {setLoading(false)}
+        if (active) {
+          setLoading(false)
+        }
       }
     }
 
@@ -60,7 +73,9 @@ export function GuardianSettings() {
   }, [refreshKey])
 
   const toggle = async () => {
-    if (!status?.supported || saving) {return}
+    if (!status?.supported || saving) {
+      return
+    }
     setSaving(true)
 
     try {
@@ -73,18 +88,17 @@ export function GuardianSettings() {
 
   const readiness = guardianReadiness(status, loading)
 
-  const readinessTone = readiness === 'active'
-    ? 'success'
-    : readiness === 'notRunning' || readiness === 'heartbeatStale'
-      ? 'warn'
-      : 'muted'
+  const readinessTone =
+    readiness === 'active' ? 'success' : readiness === 'notRunning' || readiness === 'heartbeatStale' ? 'warn' : 'muted'
 
   const heartbeat = status?.heartbeatAt
     ? `${new Date(status.heartbeatAt).toLocaleString(locale)}${status.heartbeatFresh ? '' : ` · ${copy.heartbeatStale}`}`
     : copy.noHeartbeat
 
   const gateway = status ? gatewayLabel(status, copy) : copy.unknown
-  const lastError = status?.lastError ? copy.errors[status.lastError as keyof typeof copy.errors] ?? copy.errors.genericError : null
+  const lastError = status?.lastError
+    ? (copy.errors[status.lastError as keyof typeof copy.errors] ?? copy.errors.genericError)
+    : null
 
   return (
     <SettingsContent>
@@ -92,7 +106,7 @@ export function GuardianSettings() {
         <p className="mb-4 text-sm text-muted-foreground">{copy.blurb}</p>
         <div className="rounded-lg border border-border/70 bg-card px-4">
           <ListRow
-            action={(
+            action={
               <Button
                 aria-pressed={Boolean(status?.enabled)}
                 disabled={!status?.supported || saving || loading}
@@ -104,50 +118,70 @@ export function GuardianSettings() {
                 {saving ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
                 {status?.enabled ? copy.turnOff : copy.turnOn}
               </Button>
-            )}
+            }
             description={copy.switchDescription}
             title={copy.switchTitle}
           />
           <ListRow
-            action={(
-              <Pill tone={readinessTone}>{copy[readiness]}</Pill>
-            )}
+            action={<Pill tone={readinessTone}>{copy[readiness]}</Pill>}
             description={copy.statusDescription}
             title={copy.statusTitle}
           />
           <ListRow
-            action={<Pill tone={status?.autostartInstalled ? 'success' : 'muted'}>{status?.autostartInstalled ? copy.enabled : copy.disabled}</Pill>}
+            action={
+              <Pill tone={status?.autostartInstalled ? 'success' : 'muted'}>
+                {status?.autostartInstalled ? copy.enabled : copy.disabled}
+              </Pill>
+            }
             description={copy.autostartDescription}
             title={copy.autostartTitle}
           />
           <ListRow
-            action={<Pill tone={status?.gatewayState === 'running' ? 'success' : status?.gatewayState === 'recovering' ? 'warn' : 'muted'}>{gateway}</Pill>}
+            action={
+              <Pill
+                tone={
+                  status?.gatewayState === 'running'
+                    ? 'success'
+                    : status?.gatewayState === 'recovering'
+                      ? 'warn'
+                      : 'muted'
+                }
+              >
+                {gateway}
+              </Pill>
+            }
             description={copy.gatewayDescription}
             title={copy.gatewayTitle}
           />
           <ListRow
-            action={(
+            action={
               <span className="max-w-56 text-right text-xs text-muted-foreground">
                 {readiness === 'active' ? <Check className="mr-1 inline size-3.5 text-emerald-600" /> : null}
                 {heartbeat}
               </span>
-            )}
+            }
             description={copy.heartbeatDescription}
             title={copy.heartbeatTitle}
           />
           {status?.appPid ? (
-            <ListRow action={<span className="font-mono text-xs text-muted-foreground">PID {status.appPid}</span>} title={copy.desktopProcess} />
+            <ListRow
+              action={<span className="font-mono text-xs text-muted-foreground">PID {status.appPid}</span>}
+              title={copy.desktopProcess}
+            />
           ) : null}
           {status?.supervisorRunning && status.heartbeatFresh && status.gatewayPid ? (
-            <ListRow action={<span className="font-mono text-xs text-muted-foreground">PID {status.gatewayPid}</span>} title={copy.gatewayProcess} />
+            <ListRow
+              action={<span className="font-mono text-xs text-muted-foreground">PID {status.gatewayPid}</span>}
+              title={copy.gatewayProcess}
+            />
           ) : null}
           {status?.supported ? (
             <ListRow
-              action={(
+              action={
                 <span className="max-w-64 text-right text-xs text-muted-foreground">
                   {copy.appRestarts(status.appRestartCount)} · {copy.gatewayRestarts(status.gatewayRestartCount)}
                 </span>
-              )}
+              }
               title={copy.restartCounts}
             />
           ) : null}

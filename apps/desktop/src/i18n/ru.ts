@@ -1182,7 +1182,8 @@ export const ruOverrides = {
       unavailableDesc: 'IPC-мост приложения не предоставляет настройки шлюза.',
       title: 'Подключение шлюза',
       telegramFilesTitle: 'Файлы Telegram',
-      telegramFilesDescription: 'Отправляйте и получайте файлы через бота Telegram. Полученные оригиналы сохраняются по типам, архивы распаковываются в отдельную папку.',
+      telegramFilesDescription:
+        'Отправляйте и получайте файлы через бота Telegram. Полученные оригиналы сохраняются по типам, архивы распаковываются в отдельную папку.',
       telegramCleanupLabel: 'Автоматически удалять распакованные файлы',
       telegramCleanupDescription:
         'Очищаются только просроченные распакованные папки в данных приложения. Оригиналы и файлы в папке установки не удаляются автоматически.',
@@ -1190,7 +1191,8 @@ export const ruOverrides = {
       telegramRetentionDescription: 'Удалять папки распаковки через указанное число дней (1–3650).',
       telegramStorageNote:
         'При доступе на запись файлы хранятся в папке Mickvvw рядом с установкой, иначе — в данных приложения. Очистка по умолчанию выключена.',
-      telegramArchiveSupportNote: 'ZIP, TAR, GZ, BZ2 и XZ распаковываются безопасно. Скрытые файлы и элементы в скрытых путях пропускаются и не передаются; архивы, которые нельзя безопасно проверить, остаются только локально.',
+      telegramArchiveSupportNote:
+        'ZIP, TAR, GZ, BZ2 и XZ распаковываются безопасно. Скрытые файлы и элементы в скрытых путях пропускаются и не передаются; архивы, которые нельзя безопасно проверить, остаются только локально.',
       telegramFilesSave: 'Сохранить настройки',
       telegramFilesSaving: 'Сохранение…',
       telegramFilesSaved: 'Настройки файлов Telegram сохранены.',
@@ -3624,7 +3626,8 @@ export const ruOverrides = {
       address: 'Адрес',
       addressPlaceholder: 'Введите адрес',
       blankPageBody: 'Введите адрес выше, чтобы просматривать, или попросите Mickvvw открыть страницу.',
-      finishedRestarting: message => `Mickvvw завершил перезапуск сервера предпросмотра${message ? `: ${message}` : ''}`,
+      finishedRestarting: message =>
+        `Mickvvw завершил перезапуск сервера предпросмотра${message ? `: ${message}` : ''}`,
       failedRestarting: message => `Перезапуск сервера не удался: ${message}`,
       unknownError: 'неизвестная ошибка',
       restartedTitle: 'Сервер предпросмотра перезапущен',

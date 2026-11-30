@@ -13,7 +13,11 @@ export const sortProviders = (providers: OAuthProvider[]) =>
 function FreeTierTag() {
   const { t } = useI18n()
 
-  return <span className="inline-flex items-center gap-1 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t.onboarding.freeTier}</span>
+  return (
+    <span className="inline-flex items-center gap-1 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+      {t.onboarding.freeTier}
+    </span>
+  )
 }
 
 function ConnectedTag() {
@@ -47,10 +51,18 @@ export function KeyProviderRow({ onClick, pitch, title }: { onClick: () => void;
 export function LocalModelsProviderRow({ onClick }: { onClick: () => void }) {
   const { t } = useI18n()
 
-  return <KeyProviderRow onClick={onClick} pitch={t.onboarding.localModelsPitch} title={t.onboarding.localModelsTitle} />
+  return (
+    <KeyProviderRow onClick={onClick} pitch={t.onboarding.localModelsPitch} title={t.onboarding.localModelsTitle} />
+  )
 }
 
-export function ProviderRow({ onSelect, provider }: { onSelect: (provider: OAuthProvider) => void; provider: OAuthProvider }) {
+export function ProviderRow({
+  onSelect,
+  provider
+}: {
+  onSelect: (provider: OAuthProvider) => void
+  provider: OAuthProvider
+}) {
   const { t } = useI18n()
   const freeTier = provider.status?.free_tier === true
   const loggedIn = provider.status?.logged_in && !freeTier

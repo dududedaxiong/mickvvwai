@@ -188,7 +188,6 @@ describe('composer Send button — pointerdown syncs the live draft (#52950)', (
   })
 })
 
-
 // The chrome swaps the empty-state voice action for Send when a payload exists.
 // This focused mirror proves the live empty/non-empty edge opens that branch on
 // the input event itself, without waiting for the coalesced full-draft flush.
@@ -206,6 +205,7 @@ function LivePresenceHarness() {
           const input = event.nativeEvent as InputEvent
           const inputType = input.inputType ?? ''
           const insert = inputType.startsWith('insert')
+
           const shouldReadText =
             inputType.startsWith('delete') ||
             inputType.startsWith('history') ||

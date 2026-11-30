@@ -428,7 +428,8 @@ export const esOverrides = {
       elevenLabsRejectedKey:
         'ElevenLabs no aceptó tu clave API. Actualízala en Configuración → Claves e inténtalo de nuevo.',
       diskFull: 'Disco lleno — libera espacio y vuelve a intentarlo.',
-      storageFailure: 'Mickvvw no pudo guardar en su carpeta de datos. Abre Mantenimiento para comprobarla y repararla.',
+      storageFailure:
+        'Mickvvw no pudo guardar en su carpeta de datos. Abre Mantenimiento para comprobarla y repararla.',
       gatewayAuthFailed:
         'Este Mickvvw ya no acepta tu inicio de sesión guardado. Abre Gateways y vuelve a iniciar sesión (o pega un nuevo token de acceso) e inténtalo otra vez.',
       methodNotAllowed:
@@ -1739,7 +1740,8 @@ export const esOverrides = {
         'Los ajustes de conexión solo se pueden cambiar desde la app Mickvvw Desktop en el equipo que la ejecuta.',
       title: 'Conexión del gateway',
       telegramFilesTitle: 'Archivos de Telegram',
-      telegramFilesDescription: 'Envía y recibe archivos con el bot de Telegram. Los originales recibidos se guardan por tipo y los archivos comprimidos se extraen en una carpeta independiente.',
+      telegramFilesDescription:
+        'Envía y recibe archivos con el bot de Telegram. Los originales recibidos se guardan por tipo y los archivos comprimidos se extraen en una carpeta independiente.',
       telegramCleanupLabel: 'Limpiar automáticamente los archivos extraídos',
       telegramCleanupDescription:
         'Solo se limpian las carpetas extraídas caducadas de los datos de la app. Nunca se eliminan automáticamente los originales ni los archivos de instalación.',
@@ -1747,7 +1749,8 @@ export const esOverrides = {
       telegramRetentionDescription: 'Eliminar las carpetas extraídas tras este número de días (1–3650).',
       telegramStorageNote:
         'Si se puede escribir, los archivos se guardan en una carpeta de Mickvvw junto a la instalación; si no, en los datos de la app. La limpieza está desactivada por defecto.',
-      telegramArchiveSupportNote: 'Se extraen de forma segura ZIP, TAR, GZ, BZ2 y XZ. Se omiten y no se comparten los archivos ocultos ni las entradas dentro de rutas ocultas; los archivos comprimidos que no puedan inspeccionarse de forma segura solo se conservan localmente.',
+      telegramArchiveSupportNote:
+        'Se extraen de forma segura ZIP, TAR, GZ, BZ2 y XZ. Se omiten y no se comparten los archivos ocultos ni las entradas dentro de rutas ocultas; los archivos comprimidos que no puedan inspeccionarse de forma segura solo se conservan localmente.',
       telegramFilesSave: 'Guardar ajustes',
       telegramFilesSaving: 'Guardando…',
       telegramFilesSaved: 'Se guardaron los ajustes de archivos de Telegram.',
@@ -2307,7 +2310,8 @@ export const esOverrides = {
     providers: {
       connectAccount: 'Conectar una cuenta',
       haveApiKey: '¿Tienes una clave API?',
-      intro: 'Elige una opción de inicio de sesión de los proveedores de modelos disponibles o conéctate con una clave API.',
+      intro:
+        'Elige una opción de inicio de sesión de los proveedores de modelos disponibles o conéctate con una clave API.',
       connected: 'Conectado',
       collapse: 'Contraer',
       connectAnother: 'Conectar otro proveedor',
@@ -2328,8 +2332,7 @@ export const esOverrides = {
       noKeysMatch: 'Ningún proveedor coincide con tu búsqueda.',
       localEndpoint: {
         title: 'Endpoint local o personalizado',
-        description:
-          'Conéctate a cualquier endpoint compatible con OpenAI (Zyphra, vLLM, llama.cpp, Ollama, etc.).'
+        description: 'Conéctate a cualquier endpoint compatible con OpenAI (Zyphra, vLLM, llama.cpp, Ollama, etc.).'
       },
       loading: 'Cargando proveedores...'
     },

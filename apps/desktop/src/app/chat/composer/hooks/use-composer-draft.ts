@@ -103,6 +103,7 @@ export function useComposerDraft({
   // wait for the full plain-text serialization below.
   const [hasLiveText, setHasLiveText] = useState(hasText)
   const hasLiveTextRef = useRef(hasText)
+
   const setLiveTextPresence = useCallback((text: string) => {
     const next = text.trim().length > 0
 
@@ -111,9 +112,11 @@ export function useComposerDraft({
       setHasLiveText(next)
     }
   }, [])
+
   const syncLiveTextPresenceFromInput = useCallback(
     (editor: HTMLElement, inputType: string, data: string | null) => {
       const insert = inputType.startsWith('insert')
+
       const shouldReadText =
         inputType.startsWith('delete') ||
         inputType.startsWith('history') ||
@@ -126,6 +129,7 @@ export function useComposerDraft({
     },
     [setLiveTextPresence]
   )
+
   const isHelpHint = useAuiState(s => s.composer.text === '?')
 
   const isSteerableText = useAuiState(s => {
