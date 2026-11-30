@@ -33,6 +33,11 @@ from agent.error_classifier import (
 )
 from agent.auxiliary_reasoning_floor import remember_reasoning_floor, with_reasoning_floor
 from agent.auxiliary_structured_output import remember_structured_output_rejection
+from agent.auxiliary_client_retry import (
+    _exc_http_status,
+    _is_connection_error,
+    _is_transient_transport_error,
+)
 from agent.codex_headers import (
     CODEX_AUX_BASE_URL as _CODEX_AUX_BASE_URL,
     apply_required_codex_headers as _apply_required_codex_headers,
@@ -3312,39 +3317,6 @@ def _is_timeout_error(exc: Exception) -> bool:
     return "Timeout" in type(exc).__name__ or "timed out" in str(exc).lower()
 
 
-def _is_connection_error(exc: Exception) -> bool:
-    """Connection/network errors (endpoint unreachable), as opposed to 4xx/5xx API errors."""
-    with contextlib.suppress(ImportError):
-        from openai import APIConnectionError, APITimeoutError
-        if isinstance(exc, (APIConnectionError, APITimeoutError)):
-            return True
-    if _contains_any(type(exc).__name__, ("Connection", "Timeout", "DNS", "SSL")):
-        return True
-    return _contains_any(str(exc).lower(), (
-        "connection refused", "name or service not known", "no route to host",
-        "network is unreachable", "timed out", "connection reset",
-        # httpcore/httpx premature stream close — transient, retry/reroute.
-        "incomplete chunked read", "peer closed connection", "response ended prematurely",
-        "unexpected eof", "remoteprotocolerror", "localprotocolerror",
-    ))
-
-
-def _exc_http_status(exc: Exception) -> Any:
-    """HTTP status on the exception itself or on its ``response`` (None when neither carries one)."""
-    return getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
-
-
-def _is_transient_transport_error(exc: Exception) -> bool:
-    """One-off transport blip worth retrying on the SAME provider: connection/stream-close errors plus pure 5xx/408.
-
-    Deliberately narrow: payment/auth/rate-limit errors switch provider, refresh creds, or rotate the pool.
-    """
-    if _is_connection_error(exc):
-        return True
-    status = _exc_http_status(exc)
-    return isinstance(status, int) and (status == 408 or 500 <= status < 600)
-
-
 _DEFAULT_TRANSIENT_RETRIES = 2
 _TRANSIENT_RETRY_BACKOFF_BASE = 1.0  # Backoff base (seconds); overridable so tests can zero it out.
 
@@ -6592,7 +6564,10 @@ def _forwards_max_tokens(provider: str, provider_norm: str, model: str, effectiv
     quirks). Forward only where mandatory or honored: Anthropic Messages wire (400 without it);
     NVIDIA NIM (empty choices[] when omitted); MoA reference slots; Gemini native (fixed 65,535
     ceiling otherwise); OpenRouter (budgets the FULL window when omitted → 402 on low credit);
-    managed local llama-server (uncapped decode with no EOS burns the GPU to the context window).
+    managed local llama-server (uncapped decode with no EOS burns the GPU to the context window);
+    compression summaries (item ⑤: the summary wire cap must reach the
+    provider, or the checkpoint silently truncates at the provider default —
+    ghostbb deepseek on cue forwards nothing without this carve-out).
     """
     return (
         _is_anthropic_compat_endpoint(provider, effective_base)
@@ -6600,6 +6575,7 @@ def _forwards_max_tokens(provider: str, provider_norm: str, model: str, effectiv
         or provider_norm in _NVIDIA_PROVIDER_NAMES
         or base_url_host_matches(effective_base, "integrate.api.nvidia.com")
         or str(task) == "moa_reference"
+        or str(task) == "compression"
         or _is_gemini_native_route(provider_norm, effective_base)
         or provider_norm == "openrouter"
         or base_url_host_matches(effective_base, "openrouter.ai")
@@ -8245,7 +8221,9 @@ def _call_llm_impl(
             _max_transient_retries = _transient_retry_count()
             _last_transient = transient_err
             for _attempt in range(1, _max_transient_retries + 1):
-                _backoff = min(_TRANSIENT_RETRY_BACKOFF_BASE * (2.0 ** (_attempt - 1)), 8.0)
+                # Weave backoff min(30000, base × 2^(n-1)): 1s, 2s, 4s… capped at 30s (item ⑥, user-settled).
+                # Was 8s; a stuck aux call waits longer before fallback, still inside the 120s summary timeout.
+                _backoff = min(_TRANSIENT_RETRY_BACKOFF_BASE * (2.0 ** (_attempt - 1)), 30.0)
                 logger.info("Auxiliary %s: transient transport error (attempt %d/%d); "
                             "retrying same provider after %.1fs before fallback: %s",
                             task or "call", _attempt, _max_transient_retries, _backoff, _last_transient)

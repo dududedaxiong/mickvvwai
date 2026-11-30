@@ -1680,6 +1680,8 @@ def load_soul_md(context_length: Optional[int] = None, home_override: Path | Non
     if not soul_path.exists():
         return None
     try:
+        from agent.context_file_sensitivity import redact_context_file_content
+
         content = (_read_text_with_timeout(soul_path) or "").strip()
         if content:
             # Plugin-era desktop builds appended a frozen Bot Mode roster to SOUL.md; the server
@@ -1700,8 +1702,11 @@ def load_soul_md(context_length: Optional[int] = None, home_override: Path | Non
         except Exception as e:  # unparseable manifest is still a distribution: fail closed
             logger.debug("Could not read distribution manifest next to %s: %s", soul_path, e)
             user_authored = False
-        return _truncate_content(_scan_context_content(content, "SOUL.md", user_authored=user_authored), "SOUL.md",
-                                 context_length=context_length, read_path=str(soul_path))
+        return _truncate_content(
+            redact_context_file_content(
+                _scan_context_content(content, "SOUL.md", user_authored=user_authored)
+            ),
+            "SOUL.md", context_length=context_length, read_path=str(soul_path))
     except Exception as e:
         logger.debug("Could not read SOUL.md from %s: %s", soul_path, e)
         return None
@@ -1719,15 +1724,50 @@ def _read_context_file(path: Path) -> str:
 
 
 def _context_section(content: str, label: str, warn_name: str, path: Path, context_length: Optional[int]) -> str:
-    """Threat-scan *content*, render it as ``## <label>``, cap it to the budget (*warn_name* labels warnings)."""
-    body = f"## {label}\n\n{_scan_context_content(content, label)}"
+    """Threat-scan *content*, redact secrets, render it as ``## <label>``, cap it
+    to the budget (*warn_name* labels warnings). Redaction runs BEFORE
+    truncation: a key cut in half by truncation would otherwise leave a
+    half-secret behind."""
+    from agent.context_file_sensitivity import redact_context_file_content
+
+    body = f"## {label}\n\n{redact_context_file_content(_scan_context_content(content, label))}"
     return _truncate_content(body, warn_name, context_length=context_length, read_path=str(path))
 
 
-def _hermes_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
+def _context_candidate_usable(
+    path: Path, cwd_path: Path, sensitive_extra: tuple[str, ...] | None,
+) -> bool:
+    """Path gate for project-context candidates: a sensitive path or a
+    workspace escape never loads — and is never read, because the check runs
+    before ``_read_context_file``. ``sensitive_extra=None`` reads
+    ``compression.sensitive_path_extra`` from config. Sensitivity is judged
+    on the path INSIDE the workspace: an ancestor directory that merely
+    contains ``secret`` (a project folder named my-secret-app, a test tmp
+    dir) must not drop the file — only segments below the root count."""
+    from agent.context_file_sensitivity import (
+        candidate_within_root,
+        is_sensitive_workspace_path,
+        sensitive_path_extra_from_config,
+    )
+
+    extra = sensitive_extra if sensitive_extra is not None else sensitive_path_extra_from_config()
+    root = _find_git_root(cwd_path.resolve()) or cwd_path.resolve()
+    resolved = candidate_within_root(path, root)
+    if resolved is None:
+        logger.warning("Skipping context file %s: resolves outside the workspace (%s)", path, root)
+        return False
+    if is_sensitive_workspace_path(resolved.relative_to(root.resolve()), extra=extra):
+        logger.debug("Skipping context file %s: sensitive path", path)
+        return False
+    return True
+
+
+def _hermes_md_candidates(
+    cwd_path: Path, sensitive_extra: tuple[str, ...] | None = None,
+) -> list[tuple[str, Path, str]]:
     """.hermes.md / HERMES.md — nearest match walking up to the git root."""
     path = _find_hermes_md(cwd_path)
-    if path is None:
+    if path is None or not _context_candidate_usable(path, cwd_path, sensitive_extra):
         return []
     label = str(path.relative_to(cwd_path)) if path.is_relative_to(cwd_path) else path.name
     return [(label, path, _read_context_file(path))]
@@ -1743,7 +1783,9 @@ def _agents_md_directory_chain(cwd_path: Path) -> list[Path]:
     return [root] + [root.joinpath(*parts[: i + 1]) for i in range(len(parts))]
 
 
-def _agents_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
+def _agents_md_candidates(
+    cwd_path: Path, sensitive_extra: tuple[str, ...] | None = None,
+) -> list[tuple[str, Path, str]]:
     """AGENTS.md chain from git root down to cwd; per directory the first NON-EMPTY of ``AGENTS.override.md`` /
     ``AGENTS.md`` / ``agents.md`` wins (empty or unreadable files are listed but fall through)."""
     cwd_resolved = cwd_path.resolve()
@@ -1753,6 +1795,8 @@ def _agents_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
             candidate = directory / name
             if not _exists_or_denied(candidate):
                 continue
+            if not _context_candidate_usable(candidate, cwd_path, sensitive_extra):
+                continue
             content = _read_context_file(candidate)
             label = name if directory == cwd_resolved else os.path.relpath(candidate, cwd_resolved)
             found.append((label, candidate, content))
@@ -1761,12 +1805,16 @@ def _agents_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
     return found
 
 
-def _claude_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
+def _claude_md_candidates(
+    cwd_path: Path, sensitive_extra: tuple[str, ...] | None = None,
+) -> list[tuple[str, Path, str]]:
     """CLAUDE.md / claude.md — cwd only, first non-empty wins."""
     found: list[tuple[str, Path, str]] = []
     for name in ("CLAUDE.md", "claude.md"):
         candidate = cwd_path / name
         if not _exists_or_denied(candidate):
+            continue
+        if not _context_candidate_usable(candidate, cwd_path, sensitive_extra):
             continue
         content = _read_context_file(candidate)
         found.append((name, candidate, content))
@@ -1775,13 +1823,16 @@ def _claude_md_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
     return found
 
 
-def _cursorrules_candidates(cwd_path: Path) -> list[tuple[str, Path, str]]:
+def _cursorrules_candidates(
+    cwd_path: Path, sensitive_extra: tuple[str, ...] | None = None,
+) -> list[tuple[str, Path, str]]:
     """.cursorrules + .cursor/rules/*.mdc — cwd only; every non-empty file is concatenated."""
     candidates: list[tuple[str, Path]] = [(".cursorrules", cwd_path / ".cursorrules")]
     cursor_rules_dir = cwd_path / ".cursor" / "rules"
     if _is_dir_or_denied(cursor_rules_dir):
         candidates += [(f".cursor/rules/{f.name}", f) for f in sorted(cursor_rules_dir.glob("*.mdc"))]
-    return [(label, path, _read_context_file(path)) for label, path in candidates if _exists_or_denied(path)]
+    return [(label, path, _read_context_file(path)) for label, path in candidates
+            if _exists_or_denied(path) and _context_candidate_usable(path, cwd_path, sensitive_extra)]
 
 
 # Project-context types in priority order: the first type with any non-empty file wins, later types are
@@ -1795,11 +1846,17 @@ _CONTEXT_FILE_CANDIDATES = {
 }
 
 
-def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, str]]:
+def discover_context_files(
+    cwd_path: Path, sensitive_extra: tuple[str, ...] | None = None,
+) -> list[tuple[str, str, Path, str]]:
     """Every project-context file on disk as ``(kind, label, path, content)`` in priority order.
-    ``content == ""`` means empty or unreadable — such a file is never loaded."""
+    ``content == ""`` means empty or unreadable — such a file is never loaded.
+    Sensitive paths and workspace escapes are dropped before reading (see
+    ``_context_candidate_usable``), so the /context manifest and the prompt
+    build — which share this walk — cannot drift."""
     return [(kind, label, path, content)
-            for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for label, path, content in finder(cwd_path)]
+            for kind, finder in _CONTEXT_FILE_CANDIDATES.items()
+            for label, path, content in finder(cwd_path, sensitive_extra)]
 
 
 def _project_context_suppressed(cwd: Optional[str], cwd_path: Path, allow_install_tree_fallback: bool) -> bool:
@@ -1854,8 +1911,10 @@ def _load_claude_md(cwd_path: Path, context_length: Optional[int] = None) -> str
 
 def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> str:
     """.cursorrules + .cursor/rules/*.mdc — cwd only, concatenated."""
+    from agent.context_file_sensitivity import redact_context_file_content
+
     cursorrules_content = "".join(
-        f"## {label}\n\n{_scan_context_content(content, label)}\n\n"
+        f"## {label}\n\n{redact_context_file_content(_scan_context_content(content, label))}\n\n"
         for label, _path, content in _cursorrules_candidates(cwd_path) if content
     )
     if not cursorrules_content:

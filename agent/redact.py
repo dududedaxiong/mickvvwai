@@ -162,10 +162,13 @@ _PREFIX_PATTERNS = [
     r"bb_live_[A-Za-z0-9_-]{10,}",      # BrowserBase
     r"gAAAA[A-Za-z0-9_=-]{20,}",        # Codex encrypted tokens
     r"AKIA[A-Z0-9]{16}",                # AWS Access Key ID
+    r"ASIA[A-Z0-9]{16}",                # AWS temporary session Access Key ID
     r"sk_live_[A-Za-z0-9]{10,}",        # Stripe secret key (live)
     r"sk_test_[A-Za-z0-9]{10,}",        # Stripe secret key (test)
     r"rk_live_[A-Za-z0-9]{10,}",        # Stripe restricted key
+    r"whsec_[A-Za-z0-9_-]{10,}",        # Stripe webhook secret
     r"SG\.[A-Za-z0-9_-]{10,}",          # SendGrid API key
+    r"GOCSPX-[A-Za-z0-9_-]{10,}",       # Google OAuth client secret
     r"hf_[A-Za-z0-9]{10,}",             # HuggingFace token
     r"r8_[A-Za-z0-9]{10,}",             # Replicate API token
     r"npm_[A-Za-z0-9]{10,}",            # npm access token
@@ -548,6 +551,25 @@ _URL_BARE_TOKEN_RE = re.compile(
 # JWTs always start with "eyJ" (base64 "{"); 1-, 2- and 3-part forms.
 _JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2}")
 
+# Slack incoming-webhook URL: the whole URL is the credential.
+_SLACK_WEBHOOK_RE = re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")
+
+# Long opaque base64 runs (a prefix-less credential, e.g. a bare AWS secret key):
+# opt-in only — bare hashes share the alphabet, so the callback requires mixed
+# case + digits before masking (see _looks_like_base64_blob).
+_BASE64_BLOB_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{40,}={0,2})(?![A-Za-z0-9+/=])")
+
+
+def _looks_like_base64_blob(token: str) -> bool:
+    """Mixed-case + digit guard: excludes lowercase-hex hashes (git SHAs, sha256)
+    and single-class runs, which are ordinary content, not credentials."""
+    return (
+        len(token) >= 40
+        and any(c.isupper() for c in token)
+        and any(c.islower() for c in token)
+        and any(c.isdigit() for c in token)
+    )
+
 # E.164 phone numbers, 7-15 digits; the lookahead rejects hex strings / identifiers.
 _SIGNAL_PHONE_RE = re.compile(r"(\+[1-9]\d{6,14})(?![A-Za-z0-9])")
 
@@ -886,7 +908,8 @@ def _redact_phone(m):
 
 def redact_sensitive_text(text: str, *, force: bool = False, code_file: bool = False,
                           file_read: bool = False, secret_file: bool = False,
-                          redact_url_credentials: bool = False) -> str:
+                          redact_url_credentials: bool = False,
+                          redact_base64_blobs: bool = False) -> str:
     """Apply all redaction patterns to a block of text.
 
     Safe on any string. Enabled by default (``security.redact_secrets: false``
@@ -963,6 +986,17 @@ def redact_sensitive_text(text: str, *, force: bool = False, code_file: bool = F
 
     if "BEGIN" in text and "-----" in text:
         text = _PRIVATE_KEY_RE.sub("[REDACTED PRIVATE KEY]", text)
+        # Unclosed/truncated PEM: a BEGIN PRIVATE KEY with no END anywhere is a
+        # key cut off mid-block — mask from the BEGIN to the end of the text. (A
+        # doc that shows a full key carries its END line, so the closed rule
+        # above fires first and this never runs on it. Non-key BEGIN blocks,
+        # e.g. CERTIFICATE, are not secrets and are left alone.)
+        _unclosed = re.search(r"-----BEGIN[A-Z ]*PRIVATE KEY-----", text)
+        if _unclosed and "-----END" not in text:
+            text = text[:_unclosed.start()] + "[REDACTED PRIVATE KEY]"
+
+    if "hooks.slack.com/services/" in text:
+        text = _SLACK_WEBHOOK_RE.sub("[redacted]", text)
 
     # Database connection string passwords. With code_file=True, a password group that is a pure ``{...}``
     # brace expression is an f-string template reference (e.g. f"postgresql://{user}:{pass}@{host}"), not a
@@ -974,6 +1008,12 @@ def redact_sensitive_text(text: str, *, force: bool = False, code_file: bool = F
 
     if "eyJ" in text:
         text = _JWT_RE.sub(lambda m: _mask_token(m.group(0)), text)
+
+    if redact_base64_blobs:
+        # Opt-in (compression.redact_base64_blobs): prefix-less opaque blobs.
+        # The guard keeps hashes and single-class runs untouched.
+        text = _BASE64_BLOB_RE.sub(
+            lambda m: "[redacted-blob]" if _looks_like_base64_blob(m.group(1)) else m.group(0), text)
 
     if redact_url_credentials:  # opt-in; known credential shapes in URLs are caught above
         # NOTE: Web-URL redaction (query params + userinfo + HTTP access-log request targets) is
@@ -1269,6 +1309,76 @@ _PREFIX_SUBSTRINGS = tuple(_extract_literal_prefix(p) for p in _PREFIX_PATTERNS)
 def _has_known_prefix_substring(text: str) -> bool:
     """Cheap pre-check before the expensive ``_PREFIX_RE``."""
     return any(p in text for p in _PREFIX_SUBSTRINGS)
+
+
+# Markers left by an earlier redaction pass: blank them (to a space, so a masked
+# token's fragments cannot re-join into a matchable shape) before detection, so
+# already-redacted text never re-triggers.
+_STRIP_REDACTED_MARKERS_RE = re.compile(
+    r"«redacted[^»]*»|\*\*\*|\[[^\]]*redacted[^\]]*\]", re.IGNORECASE
+)
+
+
+def find_unredacted_secret(text: str) -> tuple[str, int] | None:
+    """First credential-shaped span still present in *text*: ``(kind, line_no)``
+    (0-based), else ``None``. Detection-only, never masks.
+
+    Same shapes the redactor masks (prefix tokens, JWT, PEM incl. unclosed,
+    Slack webhook, URL credentials, opt-in base64 blobs) — the blob check is
+    always on here because this is a fail-closed audit boundary, not a display
+    pass. Used by the compression audit's secret hard-block: a summary that
+    still holds a raw credential must never land in a checkpoint.
+    """
+    if not text:
+        return None
+    for line_no, line in enumerate(text.splitlines()):
+        cleaned = _STRIP_REDACTED_MARKERS_RE.sub(" ", line)
+        if _has_known_prefix_substring(cleaned):
+            match = _PREFIX_RE.search(cleaned)
+            if match:
+                label = next(
+                    (sub for sub in _PREFIX_SUBSTRINGS if match.group(1).startswith(sub)), ""
+                )
+                return (f"prefix:{label}" if label else "prefix", line_no)
+        if "eyJ" in cleaned and _JWT_RE.search(cleaned):
+            return ("jwt", line_no)
+        if "-----BEGIN" in cleaned:
+            if _PRIVATE_KEY_RE.search(cleaned):
+                return ("private-key", line_no)
+            if "PRIVATE KEY" in cleaned:
+                # A PRIVATE KEY block is closed only if an END marker exists
+                # ANYWHERE in the text — the END line is never on the BEGIN
+                # line itself, so a per-line check misclassifies every closed
+                # block as unclosed. Other BEGIN blocks (CERTIFICATE, PUBLIC
+                # KEY) are public material and are not flagged at all.
+                if re.search(r"-----END .*PRIVATE KEY-----", text):
+                    return ("private-key", line_no)
+                return ("private-key-unclosed", line_no)
+        if "hooks.slack.com/services/" in cleaned and _SLACK_WEBHOOK_RE.search(cleaned):
+            return ("slack-webhook", line_no)
+        if "://" in cleaned and (
+            _DB_CONNSTR_RE.search(cleaned) or _URL_BARE_TOKEN_RE.search(cleaned)
+        ):
+            return ("url-credential", line_no)
+        blob = _BASE64_BLOB_RE.search(cleaned)
+        if blob and _looks_like_base64_blob(blob.group(1)):
+            return ("base64-blob", line_no)
+    return None
+
+
+# GitHub-token-shaped fragments of any length (post-truncation residue): the
+# prefix table needs a 10+ char body, so a token cut by truncation — or a short
+# one — survives it. Scoped to the compaction fallback (see
+# ``_compact_fallback_turn``), NOT the global redactor: the no-floor shape
+# would mask code identifiers like ``ghp_token`` everywhere else.
+_GITHUB_TOKEN_FRAGMENT_RE = re.compile(r"\bgh[pousr]_[A-Za-z0-9_.-]+")
+
+
+def redact_github_token_fragments(text: str) -> str:
+    """Mask GitHub-token-shaped fragments (any body length) left after truncation."""
+    if "gh" not in text:
+        return text
+    return _GITHUB_TOKEN_FRAGMENT_RE.sub("[REDACTED]", text)
 
 
 # --- Plugin-registered redaction patterns -----------------------------------

@@ -1,6 +1,6 @@
 """Anti-thrash recovery: the tripped guard must not be permanent (#14694).
 
-When two consecutive compactions each fail to clear the threshold, the
+When three consecutive compactions each fail to clear the threshold, the
 anti-thrashing breaker blocks automatic compaction. Before this fix the block
 was permanent for the life of the session: nothing ever decremented
 ``_ineffective_compression_count``
@@ -11,8 +11,8 @@ hard context limit, and only ``/new`` or ``/reset`` recovered it.
 The recovery contract pinned here:
 
 * After ``_ANTI_THRASH_RECOVERY_SECONDS`` of continuous block, the gate
-  grants exactly ONE probation probe: the tripped count drops to 1 strike
-  (persisted) and the gate reports unblocked once.
+  grants exactly ONE probation probe: the tripped count drops to 2 strikes
+  (threshold − 1, persisted) and the gate reports unblocked once.
 * An ineffective probe re-trips the guard on the very next verdict, and the
   next recovery waits a FULL fresh window (no immediate re-probe loop).
 * An effective probe (or any fitting real-usage reading) fully clears the
@@ -49,8 +49,8 @@ def _compressor(threshold_tokens: int = 10_000) -> ContextCompressor:
 
 
 def _trip(cc: ContextCompressor) -> None:
-    """Arm the breaker exactly as two ineffective real-usage verdicts do."""
-    cc._record_ineffective_compression_verdict(2)
+    """Arm the breaker exactly as three ineffective real-usage verdicts do."""
+    cc._record_ineffective_compression_verdict(3)
 
 
 class TestRecoveryWindow:
@@ -81,11 +81,11 @@ class TestRecoveryWindow:
         assert cc._fallback_compression_streak == 2
         assert cc._ineffective_compression_count == 0
 
-        for _ in range(2):
+        for _ in range(3):
             cc.record_completed_compaction(used_fallback=True)
             cc.update_from_response({"prompt_tokens": cc.threshold_tokens + 1})
         assert cc.should_compress(cc.threshold_tokens + 1) is False
-        assert cc._ineffective_compression_count == 2
+        assert cc._ineffective_compression_count == 3
 
 
 
@@ -95,11 +95,11 @@ class TestRestartSemantics:
         """#69872 x #14694: a restart must not disarm OR shorten the guard."""
         db = SessionDB(db_path=tmp_path / "state.db")
         db.create_session(session_id="sess-1", source="cli")
-        db.set_compression_ineffective_count("sess-1", 2)
+        db.set_compression_ineffective_count("sess-1", 3)
 
         cc = _compressor()
         cc.bind_session_state(session_db=db, session_id="sess-1")
-        assert cc._ineffective_compression_count == 2
+        assert cc._ineffective_compression_count == 3
         # No stored deadline yet -> the clock comes up disarmed.
         assert cc._anti_thrash_recovery_deadline == 0.0
         base = 5000.0
@@ -112,7 +112,7 @@ class TestRestartSemantics:
             assert cc.should_compress(cc.threshold_tokens + 1) is True
         # The probation reset is durable, so sibling agents on the same
         # session row (gateway hygiene) unblock too.
-        assert db.get_compression_ineffective_count("sess-1") == 1
+        assert db.get_compression_ineffective_count("sess-1") == 2
 
     def test_session_reset_disarms_the_recovery_clock(self):
         cc = _compressor()
@@ -137,7 +137,7 @@ class TestDurableDeadline:
     def test_fresh_compressors_resume_the_same_window(self, tmp_path):
         db = SessionDB(db_path=tmp_path / "state.db")
         db.create_session(session_id="sess-1", source="telegram")
-        db.set_compression_ineffective_count("sess-1", 2)
+        db.set_compression_ineffective_count("sess-1", 3)
         base = 5000.0
         first = self._bound(db)
         with patch("agent.context_compressor.time.time", return_value=base):
@@ -157,13 +157,13 @@ class TestDurableDeadline:
             return_value=base + first._ANTI_THRASH_RECOVERY_SECONDS + 1,
         ):
             assert second.should_compress(second.threshold_tokens + 1) is True
-        assert db.get_compression_ineffective_count("sess-1") == 1
+        assert db.get_compression_ineffective_count("sess-1") == 2
         assert db.get_compression_recovery_deadline("sess-1") == 0.0
 
     def test_fresh_compressor_inside_window_stays_blocked(self, tmp_path):
         db = SessionDB(db_path=tmp_path / "state.db")
         db.create_session(session_id="sess-1", source="telegram")
-        db.set_compression_ineffective_count("sess-1", 2)
+        db.set_compression_ineffective_count("sess-1", 3)
         base = 5000.0
         first = self._bound(db)
         with patch("agent.context_compressor.time.time", return_value=base):
@@ -171,12 +171,12 @@ class TestDurableDeadline:
         second = self._bound(db)
         with patch("agent.context_compressor.time.time", return_value=base + 10):
             assert second.should_compress(second.threshold_tokens + 1) is False
-        assert db.get_compression_ineffective_count("sess-1") == 2
+        assert db.get_compression_ineffective_count("sess-1") == 3
 
     def test_backward_clock_jump_is_bounded_to_one_window(self, tmp_path):
         db = SessionDB(db_path=tmp_path / "state.db")
         db.create_session(session_id="sess-1", source="telegram")
-        db.set_compression_ineffective_count("sess-1", 2)
+        db.set_compression_ineffective_count("sess-1", 3)
         window = ContextCompressor._ANTI_THRASH_RECOVERY_SECONDS
         db.set_compression_recovery_deadline("sess-1", 1_000_000.0)
         cc = self._bound(db)
@@ -188,7 +188,7 @@ class TestDurableDeadline:
     def test_clearing_the_guard_disarms_the_durable_deadline(self, tmp_path):
         db = SessionDB(db_path=tmp_path / "state.db")
         db.create_session(session_id="sess-1", source="telegram")
-        db.set_compression_ineffective_count("sess-1", 2)
+        db.set_compression_ineffective_count("sess-1", 3)
         cc = self._bound(db)
         with patch("agent.context_compressor.time.time", return_value=5000.0):
             assert cc.should_compress(cc.threshold_tokens + 1) is False
