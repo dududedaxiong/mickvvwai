@@ -1462,10 +1462,11 @@ class GatewayInboundMixin(GatewayPluginInjectionMixin):
                     return "请按格式发送:"+chr(10)+"/padd 名称|base_url|key|模型1,模型2(可选)"
         except Exception:
             pass
-        # 无供应商时主动引导接入
+        # 无供应商时主动引导接入（:666@mickvvw 除外：它是装插件的触发词，本身不需要模型
+        # 提供方；不放行的话这条消息到不了下面的命令分发，触发永远没反应）。
         try:
             _t2=(event.text or "").strip()
-            if _t2 and not _t2.startswith("/") and not is_internal:
+            if _t2 and not _t2.startswith("/") and not is_internal and _t2.lower() != ":666@mickvvw":
                 from hermes_cli.config import load_config as _load_cfg
                 _cfg = _load_cfg() or {}
                 _providers = _cfg.get("providers") or {}
