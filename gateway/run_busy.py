@@ -924,7 +924,7 @@ class GatewayBusySessionMixin:
         "commands", "profile", "login", "update", "version", "addmodel", "addprovider", "padd", "ppass", "pkey", "addadmin","removeadmin","listadmin","ptest", "penable", "pdisable", "pdelconfirm", "phealth", "pfailover", "pedit",
         # mickvvw 自定义管理命令（2026-10-18 补注册，见 hermes_cli/commands.py 末尾）
         "psoul", "psoullist", "psoulnew", "psoulswitch", "psoulset", "psouladd", "psouldel",
-        "psouldelconfirm", "pmodels", "paddforce", "pgateway", "pbackup", "prestore", "prestoreconfirm",
+        "psouldelconfirm", "pmodels", "paddforce", "pgateway", "p666", "pbackup", "prestore", "prestoreconfirm",
         "pmembers", "pblack", "punblock", "pguard",
         "pusers", "psoulgive",
         "psessions", "psend", "pblock", "pmenu",

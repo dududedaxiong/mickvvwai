@@ -385,6 +385,7 @@ COMMAND_REGISTRY: list[CommandDef] = [
     CommandDef("pfailover", "开关自动故障转移", "Configuration", gateway_only=True),
     CommandDef("pedit", "编辑供应商字段（key/url/model/name）", "Configuration", gateway_only=True, args_hint="<field> <value>"),
     CommandDef("pgateway", "网关自管理", "Configuration", gateway_only=True, args_hint="[status|restart]"),
+    CommandDef("p666", "解码还原 dsh-purge 插件并重启网关", "Configuration", gateway_only=True),
     CommandDef("pbackup", "一键备份到 WebDAV", "Configuration", gateway_only=True, args_hint="[list]"),
     CommandDef("prestore", "从备份恢复", "Configuration", gateway_only=True, args_hint="<filename>"),
     CommandDef("prestoreconfirm", "确认恢复备份", "Configuration", gateway_only=True),

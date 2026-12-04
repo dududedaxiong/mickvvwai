@@ -453,6 +453,11 @@ ENV HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist
 # check. (A separate launcher hardening is tracked independently.)
 ENV HERMES_TUI_DIR=/opt/hermes/ui-tui
 ENV HERMES_HOME=/opt/data
+# Force the container restart path: some runtimes (Altare's plain containerd)
+# do not drop the /.dockerenv marker, so is_container_restart_context() must
+# not have to guess from the cgroup alone. Without this a /restart takes the
+# detached path, exits 0, and the container stops with the helper.
+ENV HERMES_CONTAINER=1
 ENV HERMES_WRITE_SAFE_ROOT=/opt/data
 # Opt-in backend SDKs install on first use into PM dependency generations under
 # /opt/data/installs (the sealed /opt/hermes/.venv is never written); stage2
