@@ -2789,10 +2789,21 @@ class ContextCompressor(
         return threshold_percent
 
     @staticmethod
+    def _default_output_reserve(context_length: int) -> int:
+        """Fallback output reservation when max_tokens is unspecified: at least
+        8192 or 8% of the window, capped at a quarter of the window."""
+        if context_length <= 0:
+            return 0
+        return min(max(8192, int(context_length * 0.08)), context_length // 4)
+
+    @staticmethod
     def _effective_input_window(context_length: int, max_tokens: int | None) -> int:
-        """Usable input budget: the window minus the output reservation, or the whole window when the reservation
-        is unset or leaves nothing."""
-        effective_window = context_length - (max_tokens or 0)
+        """Usable input budget: the window minus the output reservation. When the
+        reservation is unspecified, a default reserve (max(8192, 8% of window),
+        capped at window/4) applies so compaction fires before a long reply or
+        tool result can overflow the window."""
+        reserve = max_tokens if max_tokens else ContextCompressor._default_output_reserve(context_length)
+        effective_window = context_length - reserve
         return effective_window if effective_window > 0 else context_length
 
     @staticmethod
@@ -2814,7 +2825,7 @@ class ContextCompressor(
         provider) the input budget is materially smaller than the raw window, and a threshold based on the
         full window lets the session hit a provider 400 before compaction fires (#43547). The percentage and
         the degenerate-window check below both operate on the effective input budget. ``max_tokens=None``
-        (provider default) conservatively assumes no reservation (full window).
+        (provider default) applies the default output reserve (max(8192, 8% of window), capped at window/4).
         """
         effective_window = ContextCompressor._effective_input_window(context_length, max_tokens)
         pct_value = int(effective_window * threshold_percent)

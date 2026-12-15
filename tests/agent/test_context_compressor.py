@@ -659,15 +659,28 @@ class TestCompress:
         remained truncated after 4 continuation attempts". The floor is now
         capped at 85% of the effective input budget whenever it is the
         binding term."""
+        # max_tokens unspecified -> default reserve max(8192, 8%) capped at
+        # window/4 shrinks the effective budget first (65,536-8,192=57,344),
+        # then the floor is capped at 85% of that budget.
         t = ContextCompressor._compute_threshold_tokens(65_536, 0.50)
-        assert t == int(65_536 * 0.85)  # 55,705
-        # Any window where the floor lands above 85% is capped the same way.
-        assert ContextCompressor._compute_threshold_tokens(70_000, 0.50) == 59_500
+        assert t == int((65_536 - 8_192) * 0.85)  # 48,742
+        assert ContextCompressor._compute_threshold_tokens(70_000, 0.50) == int((70_000 - 8_192) * 0.85)
         # Floor binding but at/under the 85% cap: unchanged.
         assert ContextCompressor._compute_threshold_tokens(100_000, 0.50) == 64_000
         # An explicit threshold_percent above 85% is user intent, not the
-        # floor — it is not capped.
-        assert ContextCompressor._compute_threshold_tokens(372_000, 0.90) == 334_800
+        # floor — it is not capped (reserve 8% of 372,000 = 29,760).
+        assert ContextCompressor._compute_threshold_tokens(372_000, 0.90) == int((372_000 - 29_760) * 0.90)
+
+    def test_default_output_reserve_when_max_tokens_unspecified(self):
+        r = ContextCompressor._default_output_reserve
+        assert r(262_144) == int(262_144 * 0.08)  # 8% above the floor
+        assert r(65_536) == 8_192  # floor
+        assert r(16_384) == 4_096  # capped at window/4
+        assert r(0) == 0
+        # Unspecified max_tokens shrinks the input window by the reserve;
+        # an explicit max_tokens is used as-is.
+        assert ContextCompressor._effective_input_window(262_144, None) == 262_144 - int(262_144 * 0.08)
+        assert ContextCompressor._effective_input_window(262_144, 4_096) == 262_144 - 4_096
 
 
 
@@ -2413,7 +2426,7 @@ class TestThresholdTokensCap:
                 "model-a", threshold_percent=0.50, quiet_mode=True,
             )
             _ = comp.context_length
-        assert comp.threshold_tokens == 500_000
+        assert comp.threshold_tokens == 460_000  # (1M - 8% default reserve) * 0.50
         assert comp.threshold_tokens_cap is None
 
     @pytest.mark.parametrize("context_length", [128_000, 1_000_000])
@@ -2447,7 +2460,7 @@ class TestThresholdTokensCap:
                 threshold_tokens_cap=0,
             )
             assert comp0.threshold_tokens_cap is None
-            assert comp0.threshold_tokens == 500_000
+            assert comp0.threshold_tokens == 460_000  # (1M - 8% default reserve) * 0.50
 
             comp_neg = ContextCompressor(
                 "model-a", threshold_percent=0.50, quiet_mode=True,
