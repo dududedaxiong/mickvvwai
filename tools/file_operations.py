@@ -1293,40 +1293,60 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
 
     def delete_file(self, path: str) -> WriteResult:
         """Delete a single file (directories rejected) via the backend's ``python -c``
-        so one code path works on local/docker/ssh AND Windows shells (no ``rm``)."""
+        so one code path works on local/docker/ssh AND Windows shells (no ``rm``).
+
+        By default the file is moved to ``~/.hermes/trash/<date>/`` with an
+        index entry (original path + time) in ``~/.hermes/trash/index.jsonl``
+        so deletes are recoverable; entries older than 30 days are purged.
+        Set ``HERMES_TRASH=0`` to unlink directly, ``HERMES_TRASH_DAYS`` to
+        change retention, ``HERMES_HOME`` to relocate the trash root."""
         path = self._expand_path(path)
-        # Delete removes the directory entry (a symlink itself, not its target), so
-        # the guards vet the entry as well as the target it resolves to.
         denied = get_write_denied_error(path, verb="Delete", entry=True)
         if denied:
             return WriteResult(error=denied)
-        # Path baked in via repr() for shell-independent quoting; no
-        # ``unlink(missing_ok=True)`` (a 3.7 remote interpreter lacks it).
+        trash_enabled = os.environ.get("HERMES_TRASH", "1").strip().lower() not in ("0", "false", "off", "no")
+        trash_home = os.environ.get("HERMES_HOME") or ""
+        try:
+            trash_days = int(os.environ.get("HERMES_TRASH_DAYS") or 30)
+        except ValueError:
+            trash_days = 30
         snippet = (
-            "import shutil, pathlib, sys\n"
+            "import json, os, pathlib, shutil, sys, time, uuid\n"
             f"p = pathlib.Path({json.dumps(path)})\n"
-            "recursive = False\n"
+            f"trash_enabled = {trash_enabled!r}\n"
+            f"trash_home = {trash_home!r}\n"
+            f"trash_days = {trash_days!r}\n"
             "try:\n"
             "    if p.is_dir() and not p.is_symlink():\n"
-            "        if recursive:\n"
-            "            shutil.rmtree(p)\n"
-            "        else:\n"
-            "            print('is a directory: ' + str(p), file=sys.stderr); sys.exit(2)\n"
-            "    else:\n"
-            "        p.unlink()\n"
-            "except FileNotFoundError:\n"
-            "    pass\n"
+            "        print('is a directory: ' + str(p), file=sys.stderr); sys.exit(2)\n"
+            "    if not os.path.lexists(str(p)):\n"
+            "        sys.exit(0)\n"
+            "    if not trash_enabled:\n"
+            "        p.unlink(); sys.exit(0)\n"
+            "    home = pathlib.Path(trash_home) if trash_home else (pathlib.Path.home() / '.hermes')\n"
+            "    trash = home / 'trash'\n"
+            "    now = time.time()\n"
+            "    if trash.is_dir() and trash_days > 0:\n"
+            "        for child in trash.iterdir():\n"
+            "            try:\n"
+            "                if child.is_dir() and now - child.stat().st_mtime > trash_days * 86400:\n"
+            "                    shutil.rmtree(child, ignore_errors=True)\n"
+            "            except OSError:\n"
+            "                pass\n"
+            "    dest_dir = trash / time.strftime('%Y-%m-%d', time.localtime(now))\n"
+            "    dest_dir.mkdir(parents=True, exist_ok=True)\n"
+            "    dest = dest_dir / (p.name + '.' + uuid.uuid4().hex[:8])\n"
+            "    shutil.move(str(p), str(dest))\n"
+            "    with open(str(trash / 'index.jsonl'), 'a', encoding='utf-8') as fh:\n"
+            "        fh.write(json.dumps({'original': str(p), 'trash': str(dest), 'trashed_at': now}) + '\\n')\n"
+            "except SystemExit:\n"
+            "    raise\n"
             "except Exception as exc:\n"
             "    print(str(exc), file=sys.stderr); sys.exit(1)\n"
         )
-
         result = self._exec_python_snippet(snippet)
-
-        # Fall back to ``python`` (remote backends / older systems where there's no
-        # ``python3`` symlink but a ``python`` binary is on PATH).
         if result.exit_code != 0 and "python3" in (result.stdout or ""):
             result = self._exec_python_snippet(snippet, py="python")
-
         if result.exit_code != 0:
             return WriteResult(error=f"Failed to delete {path}: {(result.stdout or '').strip() or 'unknown error'}")
         return WriteResult()

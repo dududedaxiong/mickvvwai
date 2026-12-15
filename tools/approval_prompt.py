@@ -8,6 +8,7 @@ persistence, timeout policy and the final authorization stay host-owned in
 
 import logging
 import os
+import re
 import sys
 import threading
 from tools import approval_context as _ctx, approval_gateway_wait as _gw
@@ -114,6 +115,9 @@ def _ask_human(command: str, description: str, timeout_seconds: int, allow_perma
     from agent.redact import redact_sensitive_text
     display_command = redact_sensitive_text(command)
     display_description = redact_sensitive_text(description)
+    # Terminal rm is not rewritten; nudge toward the recoverable file tool.
+    if re.search(r"(?<![\w-])(?:rm|rmdir|unlink)(?![\w-])", command):
+        display_description += " (tip: the delete_file tool moves files to ~/.hermes/trash instead of unlinking)"
     # Smart DENY and a session-less gate both reduce the menu to once/deny.
     once_only = smart_denied or not allow_session
 

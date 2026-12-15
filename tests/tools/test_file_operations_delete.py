@@ -77,3 +77,39 @@ def test_delete_and_move_guard_the_entry_itself(ops, tmp_path, monkeypatch, op, 
         assert result.error and "protected" in result.error, result.error
         assert entry.is_symlink() and not os.path.lexists(moved)
     assert outside.read_text(encoding="utf-8-sig") == "keep"
+
+
+def test_delete_file_moves_to_trash_with_index(ops, tmp_path, monkeypatch):
+    hermes_home = tmp_path / "hermes-home"
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.delenv("HERMES_TRASH", raising=False)
+    target = tmp_path / "doomed.txt"
+    target.write_text("bye", encoding="utf-8")
+
+    result = ops.delete_file(str(target))
+
+    assert result.error is None
+    assert not target.exists()
+    trashed = list((hermes_home / "trash").rglob("doomed.txt.*"))
+    assert len(trashed) == 1
+    assert trashed[0].read_text(encoding="utf-8") == "bye"
+    import json
+    index = (hermes_home / "trash" / "index.jsonl").read_text(encoding="utf-8").strip()
+    entry = json.loads(index)
+    assert entry["original"] == str(target)
+    assert entry["trash"] == str(trashed[0])
+    assert entry["trashed_at"] > 0
+
+
+def test_delete_file_trash_disabled_unlinks(ops, tmp_path, monkeypatch):
+    hermes_home = tmp_path / "hermes-home"
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.setenv("HERMES_TRASH", "0")
+    target = tmp_path / "doomed.txt"
+    target.write_text("bye", encoding="utf-8")
+
+    result = ops.delete_file(str(target))
+
+    assert result.error is None
+    assert not target.exists()
+    assert not (hermes_home / "trash").exists()
